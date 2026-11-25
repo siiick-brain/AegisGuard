@@ -1,12 +1,40 @@
 #!/bin/sh
 
-message_file=$1
-if [ -z "$message_file" ] || [ ! -f "$message_file" ]; then
-    echo "commit-msg: message file is required" >&2
+reject() {
+    echo "commit-msg: $1" >&2
     exit 1
+}
+
+message_file=$1
+[ -f "$message_file" ] || reject "message file is required"
+root=$(git rev-parse --show-toplevel) || exit 1
+allowed=$(tr -d '\r' < "$root/.github/allowed-author") || exit 1
+author=$(git var GIT_AUTHOR_IDENT) || exit 1
+email=$(printf '%s\n' "$author" | sed -n 's/.*<\([^<>]*\)>.*/\1/p')
+[ -n "$allowed" ] && [ "$email" = "$allowed" ] ||
+    reject "author email differs from .github/allowed-author"
+
+if grep -iqE '^[[:space:]]*co-authored-by[[:space:]]*:' "$message_file"; then
+    reject "co-author trailers are not allowed"
 fi
 
-if grep -i -Eq '^[[:space:]]*co-authored-by[[:space:]]*:' "$message_file"; then
-    echo "commit-msg: co-author trailers are not allowed" >&2
-    exit 1
+subject=$(head -n 1 "$message_file" | tr -d '\r')
+if ! printf '%s\n' "$subject" |
+    grep -qE '^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([a-zA-Z0-9._/-]+\))?!?: [^[:space:]].*$'; then
+    reject "use a Conventional Commit subject"
 fi
+
+description=${subject#*: }
+[ "${#description}" -le 60 ] || reject "description exceeds 60 characters"
+[ "${#subject}" -le 72 ] || reject "subject exceeds 72 characters"
+case "$subject" in *.) reject "subject ends in a period" ;; esac
+
+if printf '%s\n' "$description" |
+    grep -iqE '^(update|changes|misc|stuff|wip|fix issues|improvements)[[:space:]]*$'; then
+    reject "use a specific description"
+fi
+if grep -iqE 'comprehensive|robust|seamless|leverag|utiliz|cutting-edge|best practices|streamlin|delve|crucial|this commit' "$message_file"; then
+    reject "replace boilerplate with a specific description"
+fi
+
+exit 0

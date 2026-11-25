@@ -1,113 +1,88 @@
-﻿param(
-    [string]$CommitMessagePath
+param(
+    [string]$CommitMessagePath,
+    [string[]]$Path,
+    [switch]$Staged
 )
 
-$ErrorActionPreference = "Stop"
-$repositoryRoot = Split-Path -Parent $PSScriptRoot
-Set-Location $repositoryRoot
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$filePattern = '\.(md|ya?ml|ps1|py|cpp|cc|cxx|h|hpp|sh|cmake)$|(^|/)(CMakeLists\.txt|Dockerfile|commit-msg)$'
+$commentTell = '^\s*(?://|/\*|\*|#)\s*(?:this (?:function|method|class|module)\b|helper function\b|initialize the\b|returns the\b|loops through\b|step \d+\b|note that\b|now we\b|([-#=*])\1{3,})'
+$stock = '\b(delve|tapestry|testament|pivotal|crucial|facilitate|utilize|leverage|seamless|robust|comprehensive|holistic|synergy)\b|\bin today\b|it is worth noting|plays a key role|not only.+but also'
+$failures = 0
 
-$files = @(
-    git ls-files --cached --others --exclude-standard |
-        Where-Object {
-            $_ -match '\.(md|yml|yaml|ps1|py|cpp|cc|cxx|h|hpp|sh|cmake)$' -or
-            $_ -match '(^|/)CMakeLists\.txt$' -or
-            $_ -match '(^|/)Dockerfile$'
-        } |
-        Sort-Object -Unique
-)
-foreach ($privatePath in @(
-    "private/PROGRESS.md",
-    "scripts/hooks/commit-msg"
-)) {
-    if ((Test-Path -LiteralPath $privatePath -PathType Leaf) -and
-        $files -notcontains $privatePath) {
-        $files += $privatePath
+Push-Location $root
+try {
+    if ($Path) {
+        $files = $Path
+    } elseif ($Staged) {
+        $files = @(git -c core.quotepath=false diff --cached --name-only --diff-filter=ACMR)
+    } else {
+        $files = @(git -c core.quotepath=false ls-files --cached --others --exclude-standard)
+        if (Test-Path -LiteralPath 'private/PROGRESS.md') { $files += 'private/PROGRESS.md' }
     }
-}
-$failures = New-Object "System.Collections.Generic.List[string]"
-$warnings = New-Object "System.Collections.Generic.List[string]"
-$dashPattern = '[\u2013\u2014]'
-$serialCommaPattern = '\b[\w-]+(?:\s+[\w-]+)?\s*,\s*[\w-]+(?:\s+[\w-]+)?\s*,\s+and\b'
-$andCommaPattern = '\band\s*,'
+    if (-not $Path) {
+        $files = @($files | Where-Object { $_ -match $filePattern } | Sort-Object -Unique)
+    }
+    if ($CommitMessagePath) { $files += $CommitMessagePath }
+    $allow = @()
+    if (Test-Path -LiteralPath '.style-allow') {
+        $allow = @(Get-Content -LiteralPath '.style-allow' -Encoding UTF8 |
+            Where-Object { $_ -and $_ -notmatch '^\s*#' })
+    }
 
-function Invoke-GitDiffCheck([string[]]$Arguments) {
-    $previousPreference = $ErrorActionPreference
-    try {
-        $ErrorActionPreference = "Continue"
-        $output = @(
-            & git @Arguments 2>&1 |
-                ForEach-Object { $_.ToString() }
-        )
-        $exitCode = $LASTEXITCODE
-    } finally {
-        $ErrorActionPreference = $previousPreference
-    }
-    return [pscustomobject]@{
-        ExitCode = $exitCode
-        Output = $output
-    }
-}
-
-foreach ($relativePath in $files) {
-    $path = Join-Path $repositoryRoot $relativePath.Replace('/', '\')
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-        continue
-    }
-    $lineNumber = 0
-    foreach ($line in Get-Content -LiteralPath $path) {
-        $lineNumber++
-        if ($line -match $dashPattern) {
-            $failures.Add("${relativePath}:${lineNumber}: em or en dash")
+    foreach ($file in $files) {
+        if ($Staged -and -not $Path -and $file -ne $CommitMessagePath) {
+            $lines = @(git show ":$file")
+            if ($LASTEXITCODE) { throw "Cannot read staged content for $file" }
+        } elseif (Test-Path -LiteralPath $file -PathType Leaf) {
+            $lines = @(Get-Content -LiteralPath $file -Encoding UTF8)
+        } else {
+            continue
         }
-        if ($line -match $serialCommaPattern) {
-            $failures.Add("${relativePath}:${lineNumber}: serial comma")
-        }
-        if ($line -match $andCommaPattern) {
-            $failures.Add("${relativePath}:${lineNumber}: comma after and")
-        }
-    }
-}
-
-if (-not [string]::IsNullOrWhiteSpace($CommitMessagePath)) {
-    if (-not (Test-Path -LiteralPath $CommitMessagePath -PathType Leaf)) {
-        throw "Commit message file does not exist: $CommitMessagePath"
-    }
-    $lineNumber = 0
-    foreach ($line in Get-Content -LiteralPath $CommitMessagePath) {
-        $lineNumber++
-        if ($line -match $dashPattern) {
-            $failures.Add("${CommitMessagePath}:${lineNumber}: em or en dash")
-        }
-        if ($line -match $serialCommaPattern) {
-            $failures.Add("${CommitMessagePath}:${lineNumber}: serial comma")
-        }
-        if ($line -match $andCommaPattern) {
-            $failures.Add("${CommitMessagePath}:${lineNumber}: comma after and")
+        $markdown = $file -match '\.md$'
+        $prose = $markdown -or $file -eq $CommitMessagePath -or ($Path -and $file -match '\.txt$')
+        $fence = ''
+        for ($index = 0; $index -lt $lines.Count; $index++) {
+            $line = $lines[$index]
+            if ($markdown -and $line -match '^\s{0,3}(`{3,}|~{3,})(.*)$') {
+                $marker = $Matches[1]
+                if (-not $fence) { $fence = $marker }
+                elseif ($marker[0] -eq $fence[0] -and $marker.Length -ge $fence.Length -and
+                    $Matches[2] -match '^\s*$') { $fence = '' }
+                continue
+            }
+            $location = "${file}:$($index + 1)"
+            if ($fence -or $location -in $allow) { continue }
+            if (-not $prose) {
+                if ($line -match $commentTell) {
+                    Write-Output "WARN: ${location}: comment style"
+                }
+                if ($line -notmatch '^\s*(?://+|/\*+|\*|#)\s*(.*)$') { continue }
+                $line = $Matches[1]
+            }
+            $line = $line -replace '(`+).*?\1', ' CODE '
+            if ($line -match '[\u2013\u2014]|,\s*and\b|\band\s*,') {
+                Write-Output "FAIL: ${location}: dash or comma near and"
+                $failures++
+            }
+            if ($line -match (',\s+or\b|' + $stock)) {
+                Write-Output "WARN: ${location}: comma before or or stock phrase"
+            }
         }
     }
-}
 
-$diffCheck = Invoke-GitDiffCheck @("diff", "--check")
-if ($diffCheck.ExitCode -ne 0) {
-    $failures.Add("git diff --check failed: $($diffCheck.Output -join ' ')")
-} elseif ($diffCheck.Output.Count -gt 0) {
-    foreach ($line in $diffCheck.Output) {
-        $warnings.Add("git diff --check: $line")
+    if (-not $Path) {
+        $diffArguments = @('diff', '--check')
+        if ($Staged) { $diffArguments += '--cached' }
+        $diffOutput = @(git @diffArguments)
+        if ($LASTEXITCODE) {
+            Write-Output "FAIL: git diff check: $($diffOutput -join ' ')"
+            $failures++
+        }
     }
+} finally {
+    Pop-Location
 }
-$stagedCheck = Invoke-GitDiffCheck @("diff", "--cached", "--check")
-if ($stagedCheck.ExitCode -ne 0) {
-    $failures.Add("git diff --cached --check failed: $($stagedCheck.Output -join ' ')")
-} elseif ($stagedCheck.Output.Count -gt 0) {
-    foreach ($line in $stagedCheck.Output) {
-        $warnings.Add("git diff --cached --check: $line")
-    }
-}
-
-Write-Output "Writing style scan checked $($files.Count) files."
-$warnings | ForEach-Object { Write-Output "WARN: $_" }
-if ($failures.Count -gt 0) {
-    $failures | ForEach-Object { Write-Output "FAIL: $_" }
-    exit 1
-}
-Write-Output "PASS: no dash, comma or whitespace violations."
+if ($failures) { exit 1 }
+Write-Output "PASS: $($files.Count) files checked."

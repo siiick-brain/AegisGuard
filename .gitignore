@@ -39,3 +39,12 @@ tokens*
 /AGENTS.md
 /GEMINI.md
 /.github/copilot-instructions.md
+
+/.codex/
+/graphify-out/
+.ruff_cache/
+.mypy_cache/
+.hypothesis/
+.godot/
+/client/export/
+/client/exports/
