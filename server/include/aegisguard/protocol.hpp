@@ -11,7 +11,7 @@
 
 namespace aegisguard {
 
-inline constexpr std::uint8_t kProtocolVersion = 3;
+inline constexpr std::uint8_t kProtocolVersion = 4;
 inline constexpr std::size_t kProtocolHeaderSize = 14;
 inline constexpr std::size_t kHelloPayloadSize = 2;
 inline constexpr std::size_t kMovePayloadSize = 14;
@@ -25,6 +25,21 @@ inline constexpr std::size_t kHelloFrameSize =
 inline constexpr std::uint8_t kHelloMessageType = 0;
 inline constexpr std::uint8_t kMoveMessageType = 1;
 inline constexpr std::uint8_t kFireMessageType = 2;
+inline constexpr std::uint8_t kInputMessageType = 3;
+inline constexpr std::uint8_t kSnapshotMessageType = 4;
+inline constexpr std::uint8_t kEventMessageType = 5;
+inline constexpr std::uint8_t kPingMessageType = 6;
+inline constexpr std::uint8_t kPongMessageType = 7;
+inline constexpr std::uint8_t kFireButton = 1;
+inline constexpr std::size_t kInputPayloadSize = 31;
+inline constexpr std::size_t kMaximumInputFrameSize =
+    kProtocolHeaderSize + kInputPayloadSize;
+inline constexpr std::size_t kSnapshotPrefixSize = 17;
+inline constexpr std::size_t kSnapshotPlayerSize = 23;
+inline constexpr std::size_t kMaximumSnapshotPlayers = 16;
+inline constexpr std::size_t kMaximumWirePayloadSize =
+    kSnapshotPrefixSize + kSnapshotPlayerSize * kMaximumSnapshotPlayers;
+
 
 enum class ProtocolError {
     none,
@@ -38,6 +53,7 @@ enum class ProtocolError {
     trailing_bytes,
     invalid_sequence,
     invalid_movement,
+    invalid_payload,
     replay_or_out_of_order,
 };
 
@@ -82,6 +98,18 @@ struct FireDecodeResult {
     FireFrame frame{};
 };
 
+struct InputDecodeResult {
+    ProtocolError error{ProtocolError::none};
+    MoveFrame movement{};
+    std::uint64_t tick_reference{};
+    std::uint64_t client_time_ms{};
+    std::uint8_t buttons{};
+};
+
+[[nodiscard]] InputDecodeResult decode_input_frame(
+    std::span<const std::uint8_t> bytes) noexcept;
+[[nodiscard]] ProtocolError validate_wire_frame(
+    std::span<const std::uint8_t> bytes) noexcept;
 [[nodiscard]] DecodeResult decode_move_frame(std::span<const std::uint8_t> bytes) noexcept;
 [[nodiscard]] FireDecodeResult decode_fire_frame(
     std::span<const std::uint8_t> bytes) noexcept;

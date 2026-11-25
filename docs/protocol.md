@@ -17,63 +17,94 @@ service. The referenced `io_context` and TLS context must remain alive.
 The session store and simulation must remain alive as well. The error callback
 must remain alive until service shutdown has completed.
 
-## Version 3 protocol
+## Version 4 game frames
 
-After the TLS handshake and 32-byte session credential, the client must send
-one versioned HELLO before game intents. Every message uses a 14-byte common
-header. Multi-byte integers use network byte order. Version 1 and version 2
-clients are rejected; there is no downgrade or implicit version negotiation.
+The TLS connection carries one 32-byte session credential before the first
+frame. The client sends exactly one HELLO before any input. Each frame starts
+with the following 14-byte header. All multi-byte integers are big endian.
+Signed integers use two's complement.
 
-| Offset | Length | Field | Accepted values |
+| Offset | Bytes | Field | Values |
 |---:|---:|---|---|
-| 0 | 2 | Magic | ASCII `AG` |
-| 2 | 1 | Schema version | `3` |
-| 3 | 1 | Message type | `0` HELLO; `1` movement; `2` FIRE intent |
-| 4 | 2 | Payload length | `2` for HELLO; `14` for movement; `10` for FIRE |
-| 6 | 8 | Sequence number | Zero for HELLO; nonzero and strictly increasing for movement and FIRE |
+| 0 | 2 | Magic | ASCII AG |
+| 2 | 1 | Version | 4 |
+| 3 | 1 | Type | 0 HELLO, 1 movement, 2 FIRE, 3 INPUT, 4 SNAPSHOT, 5 EVENT, 6 PING, 7 PONG |
+| 4 | 2 | Payload size | Bytes after the header. Maximum 385 |
+| 6 | 8 | Sequence | Zero for HELLO. Nonzero for every other frame |
 
-The HELLO payload is one unsigned 16-bit protocol version. It must equal `3`.
-Its frame is exactly 16 bytes.
+On the client stream, sequence numbers increase strictly for every frame
+following HELLO. There is no implicit downgrade. Server-originated frames use
+their own sequence space. A full frame must have exactly the declared length.
 
-The movement payload is exactly 14 bytes:
+### HELLO and INPUT
 
-| Payload offset | Length | Field | Accepted values |
+HELLO contains one unsigned 16-bit value equal to 4. The total size is 16 bytes.
+
+INPUT carries movement and an optional fire intent. Its payload is 31 bytes.
+
+| Payload offset | Bytes | Field | Values |
 |---:|---:|---|---|
-| 0 | 2 | X direction | Signed integer from -1000 to 1000 |
-| 2 | 2 | Y direction | Signed integer from -1000 to 1000 |
-| 4 | 2 | Aim angle | Unsigned turn fraction mapped to `[0, 2π)` |
-| 6 | 4 | Reported X position | Signed integer in thousandths of a world unit |
-| 10 | 4 | Reported Y position | Signed integer in thousandths of a world unit |
+| 0 | 2 | move_x | Signed direction from -1000 to 1000 |
+| 2 | 2 | move_y | Signed direction from -1000 to 1000 |
+| 4 | 2 | yaw | Unsigned turn fraction. 65536 steps per revolution |
+| 6 | 4 | claimed_x | Signed position in thousandths of a world unit |
+| 10 | 4 | claimed_y | Signed position in thousandths of a world unit |
+| 14 | 8 | tick_ref | Unsigned server tick reference for fire |
+| 22 | 1 | buttons | Bit 0 is fire. Bits 1 through 7 are reserved and must be zero |
+| 23 | 8 | client_time_ms | Unsigned client milliseconds for diagnostics |
 
-The complete movement frame is exactly 28 bytes. Direction values are divided
-by 1000 when decoded. The position fields are untrusted client telemetry used
-only by speed and teleport anomaly checks. They are never copied to player
-state. The simulation continues to use the direction vector, its own speed
-cap and world bounds. The frame carries no player ID, score or authority to
-change game state. The authenticated session binds the connection to a
-server-owned player before intent is dispatched.
+The listener checks session ownership, rate and sequence before dispatching
+INPUT. It derives movement from the normalized direction. Position and
+client time never set server state. Fire uses the historical server tick and
+server-owned player state. The listener supports version 4 movement and FIRE
+frames for existing tooling. Movement uses the first 14 bytes of the INPUT
+layout. FIRE carries yaw at offset 0 and tick_ref at offset 2 for a total of
+10 payload bytes. The listener rejects version 3 and earlier.
 
-The FIRE payload is exactly 10 bytes:
+### SNAPSHOT
 
-| Payload offset | Length | Field | Accepted values |
+SNAPSHOT is server-originated. It starts with unsigned server_tick and ack_seq
+at offsets 0 and 8. Each is 8 bytes. Offset 16 contains a one-byte player count
+from 0 through 16. Zero ack_seq means the server has applied no input for the
+recipient. The payload length is exactly 17 plus 23 times the count.
+
+| Player offset | Bytes | Field | Values |
 |---:|---:|---|---|
-| 0 | 2 | Aim angle | Unsigned turn fraction mapped to `[0, 2π)` |
-| 2 | 8 | Tick reference | Server simulation tick; must not be future-dated or older than the rewind window |
+| 0 | 8 | id | Nonzero unsigned player ID |
+| 8 | 4 | x | Signed thousandths of a world unit |
+| 12 | 4 | y | Signed thousandths of a world unit |
+| 16 | 2 | yaw | Unsigned turn fraction |
+| 18 | 4 | health | Unsigned server-owned health |
+| 22 | 1 | flags | Bit 0 alive. Bit 1 spawn protected. Other bits zero |
 
-The complete FIRE frame is exactly 24 bytes. It carries no target ID, health
-value or claimed hit result. The authenticated session supplies the shooter
-identity. The server checks the referenced position snapshot, queries the
-Quadtree for candidate targets and performs an exact ray-to-target test. The
-server applies damage and schedules respawn; no client field can set health or
-declare a hit.
+### EVENT
 
-The parser rejects incomplete or oversized payloads and extra trailing bytes.
-It rejects unknown versions or message types, unsupported HELLO values, zero
-game-intent sequences, out-of-range direction and FIRE payloads containing
-extra claim fields. The maximum frame buffer is fixed at 28 bytes. The decoder
-allocates no memory based on a client length field. The listener validates the
-14-byte header before reading the bounded payload. A frame deadline covers the
-header and payload reads.
+EVENT is server-originated. Its payload starts with a one-byte kind followed
+by the fields below in order. Player IDs must be nonzero.
+
+| Kind | Name | Fields after kind | Payload bytes |
+|---:|---|---|---:|
+| 1 | hit | Attacker ID u64, victim ID u64, nonzero damage u16, tick u64 | 27 |
+| 2 | kill | Killer ID u64, victim ID u64, tick u64 | 25 |
+| 3 | death | Player ID u64, tick u64 | 17 |
+| 4 | respawn | Player ID u64, tick u64 | 17 |
+| 5 | round_start | Tick u64 | 9 |
+| 6 | round_end | Tick u64, count u8 from 0 through 16, then count entries of player ID u64 and score u16 in ranking order | 10 plus 10 per entry |
+| 7 | reject | Nonzero reason code u16 | 3 |
+| 8 | enforcement_notice | Action u8 (1 restrict or 2 kick), nonzero reason code u16 | 4 |
+
+### PING and PONG
+
+Each payload is one unsigned 64-bit timestamp in milliseconds. PING carries
+the sender timestamp. PONG echoes it unchanged. The wire validator checks
+size and sequence. The live listener currently accepts HELLO and game
+intents. Snapshot, event and clock message transport follows the shared
+layout when its network track implements it.
+
+The shared vectors in [protocol-vectors.json](protocol-vectors.json) give
+hex bytes and expected results. The C++ tests compile these fixtures from
+the JSON source. Consumers should validate the exact payload size before
+reading variable-length fields.
 
 ## Connection flow
 
@@ -84,8 +115,7 @@ header and payload reads.
    that is not part of this repository.
 3. The service validates the credential and confirms that its player already
    exists in the simulation. Each player may have only one active connection.
-4. The client sends a version 3 HELLO followed by version 3 movement or FIRE
-   intents. The service revalidates the credential for every frame and every
+4. The client sends a version 4 HELLO followed by INPUT frames. The service revalidates the credential for every frame and every
    simulation tick. Expiry or revocation closes the connection and removes
    its movement intent.
 5. The service stores movement intents in a bounded FIFO for each connected

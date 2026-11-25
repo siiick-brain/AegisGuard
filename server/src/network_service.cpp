@@ -145,7 +145,7 @@ public:
         std::string remote_ip_;
         asio::steady_timer timer_;
         std::array<std::uint8_t, kCredentialSize> credential_{};
-        std::array<std::uint8_t, kMaximumFrameSize> frame_{};
+        std::array<std::uint8_t, kMaximumInputFrameSize> frame_{};
         ProtocolHeader current_header_{};
         SequenceGuard sequence_guard_;
         TokenBucket limiter_;
@@ -621,6 +621,7 @@ void NetworkService::Impl::Connection::read_header() {
                     std::span<const std::uint8_t>(
                         self->frame_.data(), kProtocolHeaderSize));
                 if (header.error != ProtocolError::none ||
+                    header.message_type > kInputMessageType ||
                     (header.message_type == kHelloMessageType &&
                      self->hello_received_) ||
                     (header.message_type != kHelloMessageType &&
@@ -675,6 +676,17 @@ void NetworkService::Impl::Connection::read_payload() {
                     decode_error = decoded.error;
                     if (decode_error == ProtocolError::none) {
                         fire = decoded.frame;
+                    }
+                } else if (self->current_header_.message_type == kInputMessageType) {
+                    const auto decoded = decode_input_frame(bytes);
+                    decode_error = decoded.error;
+                    if (decode_error == ProtocolError::none) {
+                        movement = decoded.movement;
+                        if ((decoded.buttons & kFireButton) != 0) {
+                            fire = FireFrame{decoded.movement.sequence,
+                                decoded.movement.aim_angle_radians,
+                                decoded.tick_reference};
+                        }
                     }
                 } else {
                     const auto decoded = decode_move_frame(bytes);
@@ -740,6 +752,42 @@ void NetworkService::Impl::Connection::read_payload() {
                     return;
                 }
 
+                if (movement) {
+                    if (!self->movement_detector_) {
+                        const auto player_id = self->player_id_;
+                        self->close();
+                        if (player_id) {
+                            self->owner_->config_.on_error(service_error());
+                        }
+                        return;
+                    }
+                    const MovementAnomaly anomaly =
+                        self->movement_detector_->observe(
+                            *movement, SteadyClock::now());
+                    if (anomaly != MovementAnomaly::none) {
+                        const auto player_id = self->player_id_;
+                        self->close();
+                        const auto signal = movement_rule_signal(anomaly);
+                        if (signal && player_id) {
+                            self->owner_->report_rule_signal(*player_id, *signal);
+                        } else {
+                            self->owner_->config_.on_error(service_error());
+                        }
+                        return;
+                    }
+
+                    if (!self->owner_->enqueue_movement(
+                            *self->player_id_,
+                            Vec2{movement->x, movement->y})) {
+                        const auto player_id = self->player_id_;
+                        self->close();
+                        if (player_id) {
+                            self->owner_->report_rule_signal(
+                                *player_id, RuleSignal::movement_intent_queue_full);
+                        }
+                        return;
+                    }
+                }
                 if (fire) {
                     const FireResult result = self->owner_->simulation_.fire(
                         FireIntent{
@@ -750,43 +798,6 @@ void NetworkService::Impl::Connection::read_payload() {
                         self->close();
                         return;
                     }
-                    self->read_header();
-                    return;
-                }
-
-                if (!self->movement_detector_) {
-                    const auto player_id = self->player_id_;
-                    self->close();
-                    if (player_id) {
-                        self->owner_->config_.on_error(service_error());
-                    }
-                    return;
-                }
-                const MovementAnomaly anomaly =
-                    self->movement_detector_->observe(
-                        *movement, SteadyClock::now());
-                if (anomaly != MovementAnomaly::none) {
-                    const auto player_id = self->player_id_;
-                    self->close();
-                    const auto signal = movement_rule_signal(anomaly);
-                    if (signal && player_id) {
-                        self->owner_->report_rule_signal(*player_id, *signal);
-                    } else {
-                        self->owner_->config_.on_error(service_error());
-                    }
-                    return;
-                }
-
-                if (!self->owner_->enqueue_movement(
-                        *self->player_id_,
-                        Vec2{movement->x, movement->y})) {
-                    const auto player_id = self->player_id_;
-                    self->close();
-                    if (player_id) {
-                        self->owner_->report_rule_signal(
-                            *player_id, RuleSignal::movement_intent_queue_full);
-                    }
-                    return;
                 }
                 self->read_header();
             }));
