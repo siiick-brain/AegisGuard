@@ -34,11 +34,15 @@ if(AEGIS_COVERAGE)
 endif()
 
 add_subdirectory(server)
-target_sources(aegisguard_simulation PRIVATE server/net/replication.cpp)
+target_sources(aegisguard_simulation PRIVATE
+    server/net/replication.cpp
+    server/ratelimit/player_rate_limiter.cpp)
 
 if(BUILD_TESTING)
     add_subdirectory(tests)
-    target_sources(aegisguard_simulation_tests PRIVATE tests/net/replication_test.cpp)
+    target_sources(aegisguard_simulation_tests PRIVATE
+        tests/net/replication_test.cpp
+        tests/net/player_rate_limiter_test.cpp)
     target_include_directories(aegisguard_simulation_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
 
