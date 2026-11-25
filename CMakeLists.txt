@@ -38,12 +38,29 @@ target_sources(aegisguard_simulation PRIVATE
     server/net/replication.cpp
     server/ratelimit/player_rate_limiter.cpp)
 
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/server/game/combat.cpp")
+    target_sources(aegisguard_simulation PRIVATE server/game/combat.cpp)
+endif()
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/server/game/evidence.cpp")
+    target_sources(aegisguard_simulation PRIVATE server/game/evidence.cpp)
+    add_executable(aegisguard_evidence_verify server/game/evidence_verify.cpp)
+    target_link_libraries(aegisguard_evidence_verify PRIVATE aegisguard_simulation)
+endif()
+
 if(BUILD_TESTING)
     add_subdirectory(tests)
     target_sources(aegisguard_simulation_tests PRIVATE
         tests/net/replication_test.cpp
         tests/net/player_rate_limiter_test.cpp)
     target_include_directories(aegisguard_simulation_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/game/combat_test.cpp")
+        target_sources(aegisguard_simulation_tests PRIVATE tests/game/combat_test.cpp)
+        target_include_directories(aegisguard_simulation_tests PRIVATE server/game)
+    endif()
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/game/evidence_test.cpp")
+        target_sources(aegisguard_simulation_tests PRIVATE tests/game/evidence_test.cpp)
+        target_include_directories(aegisguard_simulation_tests PRIVATE server/game)
+    endif()
 endif()
 
 if(AG_BUILD_BENCHMARKS)
