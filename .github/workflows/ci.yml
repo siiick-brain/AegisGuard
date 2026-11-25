@@ -109,6 +109,7 @@ jobs:
         with:
           path: .
           format: cyclonedx-json
+          syft-version: v1.55.0
           output-file: aegisguard-source-sbom.cdx.json
           artifact-name: aegisguard-source-sbom
           upload-artifact-retention: 30
@@ -149,6 +150,12 @@ jobs:
           aegisguard_fuzz_decoder
           aegisguard_fuzz_hello
           aegisguard_fuzz_config
+
+      - name: Replay the checked-in corpus under sanitizers
+        run: |
+          for target in decoder hello config; do
+            "./build-fuzz/aegisguard_fuzz_$target" tests/fuzz/regression/*
+          done
 
       - name: Run bounded fuzz smoke tests
         run: |

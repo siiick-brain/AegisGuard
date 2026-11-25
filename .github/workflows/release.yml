@@ -1,0 +1,91 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libasio-dev libssl-dev ninja-build
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -r requirements-dev.txt
+      - name: Build and test the release binary
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DPython3_EXECUTABLE="$PWD/.venv/bin/python"
+          cmake --build build --parallel 2
+          ctest --test-dir build --output-on-failure --no-tests=error
+          mkdir dist
+          tar -czf dist/aegisguard-linux-x86_64.tar.gz \
+            -C build/server aegisguard_server -C "$PWD" LICENSE
+      - name: Generate CycloneDX SBOM with Syft
+        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          path: build/server
+          format: cyclonedx-json
+          syft-version: v1.55.0
+          output-file: dist/aegisguard-linux-x86_64.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Transfer the tested packages to the signing job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-packages
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-packages
+          path: dist
+      - uses: sigstore/cosign-installer@ba7bc0a3fef59531c69a25acd34668d6d3fe6f22 # v4.1.0
+        with:
+          cosign-release: v3.1.5
+      - name: Sign and verify the checksum manifest
+        working-directory: dist
+        run: |
+          sha256sum aegisguard-linux-x86_64.tar.gz aegisguard-linux-x86_64.cdx.json > SHA256SUMS
+          cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
+          identity="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/release.yml@$GITHUB_REF"
+          cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+            --certificate-identity "$identity" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+          sha256sum --strict --check SHA256SUMS
+          fixture="$(mktemp -d)"
+          trap 'rm -f "$fixture/aegisguard-linux-x86_64.tar.gz" "$fixture/archive.sha256"; rmdir "$fixture"' EXIT
+          cp aegisguard-linux-x86_64.tar.gz "$fixture/"
+          head -n 1 SHA256SUMS > "$fixture/archive.sha256"
+          printf '\n' >> "$fixture/aegisguard-linux-x86_64.tar.gz"
+          if (cd "$fixture" && sha256sum --strict --check archive.sha256); then
+            echo 'Tampered release archive unexpectedly verified' >&2
+            exit 1
+          fi
+      - name: Attach signed release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/aegisguard-linux-x86_64.tar.gz \
+            dist/aegisguard-linux-x86_64.cdx.json dist/SHA256SUMS dist/SHA256SUMS.sigstore.json \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
