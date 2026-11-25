@@ -32,3 +32,23 @@
 - [Known failures and limitations](testing/KNOWN_FAILURES.md)
 - [Fuzzing plan](testing/PROTOCOL_FUZZING.md)
 - [Performance test plan](testing/PERFORMANCE_TEST_PLAN.md)
+
+## Wave 2
+
+- [Threat model and test map](threat-model/wave-2.md)
+- [Risk assessment](risk-assessment.md)
+- [Development checklist](sdl-checklist.md)
+- [Evaluation predictions](expected-results.md)
+- [Repository metadata](repo-metadata.md)
+- [Authoritative simulation](adr/authoritative-simulation.md)
+- [TLS 1.3](adr/tls-policy.md)
+- [Hitscan](adr/hitscan.md)
+- [Prediction](adr/prediction.md)
+- [Evaluation](adr/evaluation.md)
+- [Evidence chain](adr/evidence-chain.md)
+- [Rotate keys](procedures/rotate-keys.md)
+- [Add a detector](procedures/add-detector.md)
+- [Run an evaluation](procedures/run-evaluation.md)
+- [Verify a release](procedures/verify-release.md)
+- [Start a demo match](procedures/start-demo-match.md)
+- [Abandon a track](procedures/abandon-track.md)
