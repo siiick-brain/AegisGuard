@@ -817,7 +817,12 @@ TEST_F(NetworkServiceTest, RechecksCredentialRevocationForEveryFrame) {
 
     ASSERT_EQ(sessions_.revoke(credential_), SessionError::none);
     const auto revoked_frame = make_frame(3, -1000, 0);
-    asio::write(client, asio::buffer(revoked_frame));
+    asio::error_code write_error;
+    asio::write(client, asio::buffer(revoked_frame), write_error);
+    // Tick validation may close the revoked connection before the write.
+    EXPECT_TRUE(!write_error || write_error == asio::error::connection_aborted ||
+        write_error == asio::error::connection_reset ||
+        write_error == asio::error::broken_pipe);
 
     EXPECT_TRUE(wait_for_close(client, client_io));
     const auto final_state = player_state();

@@ -149,7 +149,7 @@ TEST(ProtocolTest, RejectsMalformedHeadersAndLengths) {
     bytes[2] = kProtocolVersion - 1;
     EXPECT_EQ(decode_move_frame(bytes).error, ProtocolError::unsupported_version);
     bytes[2] = kProtocolVersion;
-    bytes[3] = 3;
+    bytes[3] = 0xff;
     EXPECT_EQ(decode_move_frame(bytes).error, ProtocolError::unknown_message_type);
     bytes[3] = kMoveMessageType;
     bytes[5] = static_cast<std::uint8_t>(kMovePayloadSize + 1);
