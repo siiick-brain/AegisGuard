@@ -4,6 +4,8 @@
 #include "aegisguard/intent_queue.hpp"
 #include "aegisguard/ip_rate_limiter.hpp"
 #include "aegisguard/protocol.hpp"
+#include "../net/replication.h"
+#include "../ratelimit/player_rate_limiter.h"
 
 #include <openssl/crypto.h>
 #include <openssl/ssl.h>
@@ -13,6 +15,8 @@
 #include <atomic>
 #include <cmath>
 #include <iostream>
+#include <limits>
+#include <numbers>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -28,6 +32,14 @@ using Tcp = asio::ip::tcp;
 using SteadyClock = std::chrono::steady_clock;
 
 constexpr std::size_t kCredentialSize = SessionCredential{}.size();
+constexpr int kGameSendBufferBytes = 4096;
+constexpr std::uint16_t kPlayerRateRejectReason = 1;
+
+std::int32_t wire_position(double coordinate) {
+    return static_cast<std::int32_t>(std::clamp(std::round(coordinate * 1000.0),
+        static_cast<double>(std::numeric_limits<std::int32_t>::min()),
+        static_cast<double>(std::numeric_limits<std::int32_t>::max())));
+}
 
 std::error_code service_error() {
     return std::make_error_code(std::errc::state_not_recoverable);
@@ -75,6 +87,11 @@ NetworkServiceConfig validate_config(
         config.maximum_connections == 0 ||
         config.authentication_timeout <= std::chrono::milliseconds::zero() ||
         config.frame_timeout <= std::chrono::milliseconds::zero() ||
+        config.snapshot_rate_hz > 240 ||
+        config.player_rate_limit == 0 || config.maximum_tracked_player_rates == 0 ||
+        config.player_rate_window <= std::chrono::milliseconds::zero() ||
+        config.player_rate_window > std::chrono::minutes{1} ||
+        config.maximum_outbound_frames == 0 || config.maximum_outbound_frames > 1024 ||
         !std::isfinite(config.movement_rate_capacity) ||
         config.movement_rate_capacity < 1.0 ||
         !std::isfinite(config.movement_rate_per_second) ||
@@ -128,6 +145,8 @@ public:
         void start();
         void shutdown();
         void close();
+        [[nodiscard]] bool ready_for_snapshot() const noexcept;
+        void send_snapshot(WorldSnapshot snapshot, std::uint64_t ack_sequence);
         [[nodiscard]] std::optional<std::uint64_t> player_id() const noexcept;
         [[nodiscard]] SessionError session_status(
             SteadyClock::time_point now) const;
@@ -139,6 +158,10 @@ public:
         void read_header();
         void read_payload();
         void begin_tls_shutdown();
+        void send_pong(const std::uint8_t* timestamp);
+        void send_reject(std::uint16_t reason);
+        void enqueue_outbound(net::Frame frame);
+        void write_next();
 
         std::shared_ptr<Impl> owner_;
         asio::ssl::stream<Tcp::socket> stream_;
@@ -149,6 +172,10 @@ public:
         ProtocolHeader current_header_{};
         SequenceGuard sequence_guard_;
         TokenBucket limiter_;
+        net::OutboundQueue outbound_;
+        std::uint64_t outbound_sequence_{};
+        bool reading_{};
+        bool writing_{};
         std::optional<MovementAnomalyDetector> movement_detector_;
         std::optional<std::uint64_t> player_id_;
         bool authenticated_{};
@@ -179,6 +206,8 @@ public:
               config_.ip_rate_capacity,
               config_.ip_rate_per_second,
               config_.maximum_tracked_ip_rates),
+          player_rate_limiter_(config_.player_rate_limit, config_.player_rate_window,
+                               config_.maximum_tracked_player_rates),
           strand_(asio::make_strand(*io_context_)),
           acceptor_(strand_),
           tick_timer_(strand_),
@@ -220,6 +249,7 @@ public:
 
         started_ = true;
         next_tick_ = SteadyClock::now() + tick_interval_;
+        next_snapshot_ = next_tick_;
         accept_next();
         tick();
     }
@@ -257,6 +287,10 @@ public:
         return endpoint;
     }
 
+    [[nodiscard]] std::uint64_t slow_client_drops() const noexcept {
+        return slow_client_drops_.load(std::memory_order_relaxed);
+    }
+
 private:
     friend class Connection;
 
@@ -284,7 +318,12 @@ private:
                     socket->close(ignored);
                 } else {
                     asio::error_code endpoint_error;
-                    const auto remote = socket->remote_endpoint(endpoint_error);
+                    if (self->config_.snapshot_rate_hz != 0) {
+                        socket->set_option(asio::socket_base::send_buffer_size(
+                            kGameSendBufferBytes), endpoint_error);
+                    }
+                    const auto remote = endpoint_error ? Tcp::endpoint{}
+                        : socket->remote_endpoint(endpoint_error);
                     std::string remote_ip;
                     if (!endpoint_error) {
                         remote_ip = remote.address().to_string();
@@ -351,6 +390,7 @@ private:
                     return;
                 }
 
+                self->publish_snapshots(now);
                 self->next_tick_ += self->tick_interval_;
                 const auto tick_now = SteadyClock::now();
                 if (self->next_tick_ <= tick_now) {
@@ -358,6 +398,55 @@ private:
                 }
                 self->tick();
             }));
+    }
+
+    std::optional<WorldPlayerState> replicated_player(std::uint64_t id) const {
+        const auto player = simulation_.player(id);
+        if (!player) {
+            return std::nullopt;
+        }
+        const auto& current = intents_by_player_.at(id).current();
+        return WorldPlayerState{id, wire_position(player->position.x),
+            wire_position(player->position.y), current.yaw, player->health,
+            player->health != 0, false};
+    }
+
+    void publish_snapshots(SteadyClock::time_point now) {
+        if (config_.snapshot_rate_hz == 0 || now < next_snapshot_) {
+            return;
+        }
+        const auto interval = std::chrono::duration_cast<SteadyClock::duration>(
+            std::chrono::duration<double>(1.0 / config_.snapshot_rate_hz));
+        next_snapshot_ += interval;
+        if (next_snapshot_ <= now) {
+            next_snapshot_ = now + interval;
+        }
+
+        std::vector<std::shared_ptr<Connection>> recipients;
+        std::array<WorldPlayerState, kMaximumWorldSnapshotPlayers> players{};
+        std::size_t count = 0;
+        for (const auto& [id, weak_connection] : active_players_) {
+            const auto connection = weak_connection.lock();
+            if (!connection || !connection->ready_for_snapshot()) {
+                continue;
+            }
+            recipients.push_back(connection);
+            if (count < players.size()) {
+                if (const auto player = replicated_player(id)) {
+                    players[count++] = *player;
+                }
+            }
+        }
+        const WorldSnapshot snapshot{simulation_.tick(), std::span(players).first(count)};
+        for (const auto& recipient : recipients) {
+            const auto id = *recipient->player_id();
+            if (count == players.size() && id > players.back().id) {
+                if (const auto player = replicated_player(id)) {
+                    players.back() = *player;
+                }
+            }
+            recipient->send_snapshot(snapshot, intents_by_player_.at(id).current().sequence);
+        }
     }
 
     void register_player(
@@ -377,10 +466,11 @@ private:
     }
 
     [[nodiscard]] bool enqueue_movement(
-        std::uint64_t player_id, Vec2 movement) {
+        std::uint64_t player_id, Vec2 movement, std::uint64_t sequence = 0,
+        std::uint16_t yaw = 0) {
         const auto queue = intents_by_player_.find(player_id);
         return queue != intents_by_player_.end() &&
-               queue->second.enqueue(movement);
+               queue->second.enqueue(movement, sequence, yaw);
     }
 
     void report_rule_signal(std::uint64_t player_id, RuleSignal signal) {
@@ -416,11 +506,14 @@ private:
     Simulation& simulation_;
     RuleDetector detector_;
     IpRateLimiter ip_rate_limiter_;
+    net::PlayerRateLimiter player_rate_limiter_;
     asio::strand<asio::io_context::executor_type> strand_;
     Tcp::acceptor acceptor_;
     asio::steady_timer tick_timer_;
     SteadyClock::duration tick_interval_;
     SteadyClock::time_point next_tick_{};
+    SteadyClock::time_point next_snapshot_{};
+    std::atomic_uint64_t slow_client_drops_{};
     std::set<std::shared_ptr<Connection>> connections_;
     std::map<std::uint64_t, std::weak_ptr<Connection>> active_players_;
     std::map<std::uint64_t, IntentQueue> intents_by_player_;
@@ -438,7 +531,8 @@ NetworkService::Impl::Connection::Connection(
       limiter_(
           owner_->config_.movement_rate_capacity,
           owner_->config_.movement_rate_per_second,
-          SteadyClock::now()) {
+          SteadyClock::now()),
+      outbound_(owner_->config_.maximum_outbound_frames) {
     owner_->emit_lifecycle("session created", this);
 }
 
@@ -494,6 +588,9 @@ void NetworkService::Impl::Connection::close() {
 }
 
 void NetworkService::Impl::Connection::begin_tls_shutdown() {
+    if (reading_ || writing_) {
+        return;
+    }
     if (closed_ || shutdown_started_ || handshake_in_progress_ ||
         !authenticated_) {
         if (!closed_ && !shutdown_started_) {
@@ -513,6 +610,60 @@ void NetworkService::Impl::Connection::begin_tls_shutdown() {
                       : "TLS shutdown finished",
                 self.get());
             self->close();
+        }));
+}
+
+bool NetworkService::Impl::Connection::ready_for_snapshot() const noexcept {
+    return hello_received_ && !shutdown_requested_ && !closed_;
+}
+
+void NetworkService::Impl::Connection::send_snapshot(
+    WorldSnapshot snapshot, std::uint64_t ack_sequence) {
+    enqueue_outbound(net::encode_snapshot(snapshot, ++outbound_sequence_, ack_sequence));
+}
+
+void NetworkService::Impl::Connection::send_pong(const std::uint8_t* timestamp) {
+    enqueue_outbound(net::encode_pong(
+        std::span<const std::uint8_t, 8>(timestamp, 8), ++outbound_sequence_));
+}
+
+void NetworkService::Impl::Connection::send_reject(std::uint16_t reason) {
+    const std::array<std::uint8_t, 3> payload{7,
+        static_cast<std::uint8_t>(reason >> 8U), static_cast<std::uint8_t>(reason)};
+    enqueue_outbound(net::encode_event(payload, ++outbound_sequence_));
+}
+
+void NetworkService::Impl::Connection::enqueue_outbound(net::Frame frame) {
+    const auto result = outbound_.push(std::move(frame));
+    if (result == net::EnqueueResult::drop_slow_client) {
+        owner_->slow_client_drops_.fetch_add(1, std::memory_order_relaxed);
+        close();
+    } else if (result == net::EnqueueResult::accepted && !writing_) {
+        write_next();
+    }
+}
+
+void NetworkService::Impl::Connection::write_next() {
+    auto frame = outbound_.front();
+    if (!frame || closed_) {
+        return;
+    }
+    writing_ = true;
+    const auto self = shared_from_this();
+    asio::async_write(stream_, asio::buffer(*frame), asio::bind_executor(
+        owner_->strand_, [self, frame](const asio::error_code& error, std::size_t) {
+            self->writing_ = false;
+            if (self->closed_) {
+                return;
+            }
+            if (self->shutdown_requested_) {
+                self->begin_tls_shutdown();
+            } else if (error) {
+                self->close();
+            } else {
+                self->outbound_.complete_write();
+                self->write_next();
+            }
         }));
 }
 
@@ -602,12 +753,14 @@ void NetworkService::Impl::Connection::read_header() {
         return;
     }
     arm_timeout(owner_->config_.frame_timeout);
+    reading_ = true;
     const auto self = shared_from_this();
     asio::async_read(
         stream_, asio::buffer(frame_.data(), kProtocolHeaderSize),
         asio::bind_executor(owner_->strand_,
             [self](const asio::error_code& error, std::size_t) {
-                if (error) {
+                self->reading_ = false;
+                if (error || self->shutdown_requested_) {
                     self->cancel_timeout();
                     if (self->shutdown_requested_ && self->authenticated_) {
                         self->begin_tls_shutdown();
@@ -621,7 +774,8 @@ void NetworkService::Impl::Connection::read_header() {
                     std::span<const std::uint8_t>(
                         self->frame_.data(), kProtocolHeaderSize));
                 if (header.error != ProtocolError::none ||
-                    header.message_type > kInputMessageType ||
+                    (header.message_type > kInputMessageType &&
+                     header.message_type != kPingMessageType) ||
                     (header.message_type == kHelloMessageType &&
                      self->hello_received_) ||
                     (header.message_type != kHelloMessageType &&
@@ -636,6 +790,7 @@ void NetworkService::Impl::Connection::read_header() {
 }
 
 void NetworkService::Impl::Connection::read_payload() {
+    reading_ = true;
     const auto self = shared_from_this();
     const std::size_t payload_size = current_header_.payload_size;
     asio::async_read(
@@ -644,7 +799,8 @@ void NetworkService::Impl::Connection::read_payload() {
         asio::bind_executor(owner_->strand_,
             [self](const asio::error_code& error, std::size_t) {
                 self->cancel_timeout();
-                if (error) {
+                self->reading_ = false;
+                if (error || self->shutdown_requested_) {
                     if (self->shutdown_requested_ &&
                         self->authenticated_) {
                         self->begin_tls_shutdown();
@@ -668,6 +824,7 @@ void NetworkService::Impl::Connection::read_payload() {
                     return;
                 }
 
+                const bool ping = self->current_header_.message_type == kPingMessageType;
                 std::optional<MoveFrame> movement;
                 std::optional<FireFrame> fire;
                 ProtocolError decode_error = ProtocolError::none;
@@ -688,7 +845,7 @@ void NetworkService::Impl::Connection::read_payload() {
                                 decoded.tick_reference};
                         }
                     }
-                } else {
+                } else if (!ping) {
                     const auto decoded = decode_move_frame(bytes);
                     decode_error = decoded.error;
                     if (decode_error == ProtocolError::none) {
@@ -752,6 +909,27 @@ void NetworkService::Impl::Connection::read_payload() {
                     return;
                 }
 
+                if (!self->player_id_) {
+                    self->close();
+                    return;
+                }
+                const auto player_rate = self->owner_->player_rate_limiter_.consume(
+                    *self->player_id_, now);
+                if (player_rate != net::PlayerRateDecision::allowed) {
+                    if (player_rate == net::PlayerRateDecision::invalid_player) {
+                        self->close();
+                        return;
+                    }
+                    self->owner_->report_rule_signal(
+                        *self->player_id_, RuleSignal::movement_rate_exceeded);
+                    self->send_reject(kPlayerRateRejectReason);
+                    self->read_header();
+                    return;
+                }
+
+                if (ping) {
+                    self->send_pong(bytes.data() + kProtocolHeaderSize);
+                }
                 if (movement) {
                     if (!self->movement_detector_) {
                         const auto player_id = self->player_id_;
@@ -778,7 +956,9 @@ void NetworkService::Impl::Connection::read_payload() {
 
                     if (!self->owner_->enqueue_movement(
                             *self->player_id_,
-                            Vec2{movement->x, movement->y})) {
+                            Vec2{movement->x, movement->y}, movement->sequence,
+                            static_cast<std::uint16_t>(std::lround(movement->aim_angle_radians *
+                                (32768.0 / std::numbers::pi))))) {
                         const auto player_id = self->player_id_;
                         self->close();
                         if (player_id) {
@@ -830,6 +1010,10 @@ void NetworkService::stop() {
 
 asio::ip::tcp::endpoint NetworkService::local_endpoint() const {
     return impl_->local_endpoint();
+}
+
+std::uint64_t NetworkService::slow_client_drops() const noexcept {
+    return impl_->slow_client_drops();
 }
 
 }  // namespace aegisguard

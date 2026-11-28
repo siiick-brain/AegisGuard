@@ -356,7 +356,9 @@ class ServerSmokeTests(unittest.TestCase):
                     admin_port, ca_cert, "/metrics", admin_cert, admin_key
                 )
                 self.assertEqual(metrics_status, 200)
-                self.assertEqual(metrics_body, b"aegisguard_up 1\n")
+                self.assertEqual(
+                    metrics_body, b"aegisguard_up 1\naegisguard_slow_client_drops 0\n"
+                )
 
                 token = bytes.fromhex(token_path.read_text(encoding="ascii").strip())
                 self.assertEqual(len(token), 32)

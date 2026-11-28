@@ -26,10 +26,15 @@ struct NetworkServiceConfig {
     std::chrono::milliseconds frame_timeout{1000};
     double movement_rate_capacity{16.0};
     double movement_rate_per_second{60.0};
+    std::size_t player_rate_limit{120};
+    std::chrono::milliseconds player_rate_window{1000};
+    std::size_t maximum_tracked_player_rates{1024};
     double ip_rate_capacity{128.0};
     double ip_rate_per_second{120.0};
     std::size_t maximum_tracked_ip_rates{4096};
     std::size_t maximum_queued_intents_per_player{64};
+    unsigned snapshot_rate_hz{20};
+    std::size_t maximum_outbound_frames{16};
     MovementAnomalyConfig movement_anomaly{};
     RuleDetectorConfig rule_detector{};
     std::function<void(std::error_code)> on_error;
@@ -56,6 +61,7 @@ public:
     // Keep the shared io_context running until run() drains cancelled handlers.
     void stop();
     [[nodiscard]] asio::ip::tcp::endpoint local_endpoint() const;
+    [[nodiscard]] std::uint64_t slow_client_drops() const noexcept;
 
 private:
     class Impl;
