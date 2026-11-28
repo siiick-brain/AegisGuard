@@ -139,6 +139,22 @@ TEST(ServerConfigTest, ChecksSnapshotAndDemoProvisioningLimits) {
     }
 }
 
+TEST(ServerConfigTest, ChecksIndependentPlayerRateLimits) {
+    const auto config = parse_server_config(R"({
+        "player_rate_limit": 25,
+        "player_rate_window_ms": 2000,
+        "maximum_tracked_player_rates": 10
+    })");
+    EXPECT_EQ(config.player_rate_limit, 25U);
+    EXPECT_EQ(config.player_rate_window, std::chrono::milliseconds{2000});
+    EXPECT_EQ(config.maximum_tracked_player_rates, 10U);
+    for (const char* document : {
+             R"({"player_rate_limit": 0})", R"({"player_rate_window_ms": 60001})",
+             R"({"maximum_tracked_player_rates": 0})"}) {
+        EXPECT_THROW(static_cast<void>(parse_server_config(document)), std::invalid_argument);
+    }
+}
+
 TEST(ServerConfigTest, RejectsInvalidDocumentAndPort) {
     EXPECT_THROW(
         static_cast<void>(parse_server_config("{broken}")),

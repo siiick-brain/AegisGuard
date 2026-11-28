@@ -419,6 +419,15 @@ ServerConfig parse_server_config(std::string_view json) {
         take_number(fields, "movement_rate_capacity", config.movement_rate_capacity);
     config.movement_rate_per_second = take_number(
         fields, "movement_rate_per_second", config.movement_rate_per_second);
+    config.player_rate_limit = bounded_size(
+        take_unsigned(fields, "player_rate_limit", config.player_rate_limit), "player_rate_limit");
+    config.player_rate_window = bounded_milliseconds(
+        take_unsigned(fields, "player_rate_window_ms",
+                      static_cast<std::uint64_t>(config.player_rate_window.count())),
+        "player_rate_window_ms");
+    config.maximum_tracked_player_rates = bounded_size(
+        take_unsigned(fields, "maximum_tracked_player_rates", config.maximum_tracked_player_rates),
+        "maximum_tracked_player_rates");
     config.ip_rate_capacity =
         take_number(fields, "ip_rate_capacity", config.ip_rate_capacity);
     config.ip_rate_per_second =
@@ -459,6 +468,9 @@ ServerConfig parse_server_config(std::string_view json) {
     if (config.bind_address.empty() || config.maximum_connections == 0 ||
         config.authentication_timeout <= std::chrono::milliseconds::zero() ||
         config.frame_timeout <= std::chrono::milliseconds::zero() ||
+        config.player_rate_limit == 0 || config.maximum_tracked_player_rates == 0 ||
+        config.player_rate_window <= std::chrono::milliseconds::zero() ||
+        config.player_rate_window > std::chrono::minutes{1} ||
         config.maximum_sessions == 0 || config.demo_player_id == 0 ||
         config.maximum_outbound_frames == 0 || config.maximum_outbound_frames > 1024 ||
         config.demo_player_count == 0 || config.demo_player_count > 16 ||

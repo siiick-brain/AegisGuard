@@ -20,6 +20,9 @@ struct ServerConfig {
     std::chrono::milliseconds frame_timeout{1000};
     double movement_rate_capacity{16.0};
     double movement_rate_per_second{60.0};
+    std::size_t player_rate_limit{120};
+    std::chrono::milliseconds player_rate_window{1000};
+    std::size_t maximum_tracked_player_rates{1024};
     double ip_rate_capacity{128.0};
     double ip_rate_per_second{120.0};
     std::size_t maximum_tracked_ip_rates{4096};

@@ -5,6 +5,7 @@
 #include "aegisguard/ip_rate_limiter.hpp"
 #include "aegisguard/protocol.hpp"
 #include "../net/replication.h"
+#include "../ratelimit/player_rate_limiter.h"
 
 #include <openssl/crypto.h>
 #include <openssl/ssl.h>
@@ -32,6 +33,7 @@ using SteadyClock = std::chrono::steady_clock;
 
 constexpr std::size_t kCredentialSize = SessionCredential{}.size();
 constexpr int kGameSendBufferBytes = 4096;
+constexpr std::uint16_t kPlayerRateRejectReason = 1;
 
 std::int32_t wire_position(double coordinate) {
     return static_cast<std::int32_t>(std::clamp(std::round(coordinate * 1000.0),
@@ -86,6 +88,9 @@ NetworkServiceConfig validate_config(
         config.authentication_timeout <= std::chrono::milliseconds::zero() ||
         config.frame_timeout <= std::chrono::milliseconds::zero() ||
         config.snapshot_rate_hz > 240 ||
+        config.player_rate_limit == 0 || config.maximum_tracked_player_rates == 0 ||
+        config.player_rate_window <= std::chrono::milliseconds::zero() ||
+        config.player_rate_window > std::chrono::minutes{1} ||
         config.maximum_outbound_frames == 0 || config.maximum_outbound_frames > 1024 ||
         !std::isfinite(config.movement_rate_capacity) ||
         config.movement_rate_capacity < 1.0 ||
@@ -154,6 +159,7 @@ public:
         void read_payload();
         void begin_tls_shutdown();
         void send_pong(const std::uint8_t* timestamp);
+        void send_reject(std::uint16_t reason);
         void enqueue_outbound(net::Frame frame);
         void write_next();
 
@@ -200,6 +206,8 @@ public:
               config_.ip_rate_capacity,
               config_.ip_rate_per_second,
               config_.maximum_tracked_ip_rates),
+          player_rate_limiter_(config_.player_rate_limit, config_.player_rate_window,
+                               config_.maximum_tracked_player_rates),
           strand_(asio::make_strand(*io_context_)),
           acceptor_(strand_),
           tick_timer_(strand_),
@@ -498,6 +506,7 @@ private:
     Simulation& simulation_;
     RuleDetector detector_;
     IpRateLimiter ip_rate_limiter_;
+    net::PlayerRateLimiter player_rate_limiter_;
     asio::strand<asio::io_context::executor_type> strand_;
     Tcp::acceptor acceptor_;
     asio::steady_timer tick_timer_;
@@ -616,6 +625,12 @@ void NetworkService::Impl::Connection::send_snapshot(
 void NetworkService::Impl::Connection::send_pong(const std::uint8_t* timestamp) {
     enqueue_outbound(net::encode_pong(
         std::span<const std::uint8_t, 8>(timestamp, 8), ++outbound_sequence_));
+}
+
+void NetworkService::Impl::Connection::send_reject(std::uint16_t reason) {
+    const std::array<std::uint8_t, 3> payload{7,
+        static_cast<std::uint8_t>(reason >> 8U), static_cast<std::uint8_t>(reason)};
+    enqueue_outbound(net::encode_event(payload, ++outbound_sequence_));
 }
 
 void NetworkService::Impl::Connection::enqueue_outbound(net::Frame frame) {
@@ -891,6 +906,24 @@ void NetworkService::Impl::Connection::read_payload() {
                         self->owner_->report_rule_signal(
                             *player_id, RuleSignal::movement_rate_exceeded);
                     }
+                    return;
+                }
+
+                if (!self->player_id_) {
+                    self->close();
+                    return;
+                }
+                const auto player_rate = self->owner_->player_rate_limiter_.consume(
+                    *self->player_id_, now);
+                if (player_rate != net::PlayerRateDecision::allowed) {
+                    if (player_rate == net::PlayerRateDecision::invalid_player) {
+                        self->close();
+                        return;
+                    }
+                    self->owner_->report_rule_signal(
+                        *self->player_id_, RuleSignal::movement_rate_exceeded);
+                    self->send_reject(kPlayerRateRejectReason);
+                    self->read_header();
                     return;
                 }
 

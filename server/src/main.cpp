@@ -657,6 +657,9 @@ int main(int argc, char** argv) {
             config.maximum_tracked_ip_rates;
         network_config.maximum_queued_intents_per_player =
             config.maximum_queued_intents_per_player;
+        network_config.player_rate_limit = config.player_rate_limit;
+        network_config.player_rate_window = config.player_rate_window;
+        network_config.maximum_tracked_player_rates = config.maximum_tracked_player_rates;
         network_config.snapshot_rate_hz = config.snapshot_rate_hz;
         network_config.maximum_outbound_frames = config.maximum_outbound_frames;
         network_config.movement_anomaly.maximum_speed = config.simulation.max_speed;
