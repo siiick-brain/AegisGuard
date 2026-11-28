@@ -183,6 +183,7 @@ protected:
         credential_ = issued.credential;
 
         NetworkServiceConfig config;
+        config.snapshot_rate_hz = 0;
         config.maximum_connections = 1;
         config.authentication_timeout = 500ms;
         config.frame_timeout = 150ms;

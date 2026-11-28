@@ -29,6 +29,9 @@ struct ServerConfig {
     std::string tls_private_key;
     std::string admin_ca_certificate;
     std::string token_file;
+    unsigned snapshot_rate_hz{20};
+    std::size_t maximum_outbound_frames{16};
+    std::size_t demo_player_count{1};
     std::uint64_t demo_player_id{7};
     Vec2 initial_position{10.0, 10.0};
 };
