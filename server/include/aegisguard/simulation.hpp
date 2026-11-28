@@ -21,7 +21,7 @@ struct SimulationConfig {
     double weapon_range{20.0};
     double target_radius{0.5};
     std::uint32_t weapon_damage{25};
-    std::uint64_t maximum_rewind_ticks{6};
+    std::uint64_t maximum_rewind_ticks{12};
     std::uint64_t respawn_delay_ticks{180};
 };
 
@@ -65,6 +65,7 @@ enum class SimulationError {
 struct FireResult {
     SimulationError error{SimulationError::none};
     std::optional<std::uint64_t> hit_player_id;
+    std::uint32_t applied_damage{};
 };
 
 class Simulation {

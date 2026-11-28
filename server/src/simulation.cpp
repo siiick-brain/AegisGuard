@@ -214,6 +214,7 @@ FireResult Simulation::fire(const FireIntent& intent) {
                     config_.respawn_delay_ticks) {
         return {SimulationError::tick_overflow, std::nullopt};
     }
+    const auto applied_damage = std::min(config_.weapon_damage, target.health);
     if (target.health <= config_.weapon_damage) {
         target.health = 0;
         respawn_ticks_.insert_or_assign(
@@ -222,7 +223,7 @@ FireResult Simulation::fire(const FireIntent& intent) {
     } else {
         target.health -= config_.weapon_damage;
     }
-    return {SimulationError::none, hit_player};
+    return {SimulationError::none, hit_player, applied_damage};
 }
 
 std::optional<PlayerState> Simulation::player(std::uint64_t id) const {
