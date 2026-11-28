@@ -63,9 +63,41 @@ TEST(RuleDetectorTest, ProgressesRecommendationsForRepeatedSignals) {
     EXPECT_EQ(third.finding->recommended_action, RecommendedAction::review);
     EXPECT_EQ(fourth.finding->recommended_action, RecommendedAction::throttle);
     EXPECT_EQ(fifth.finding->recommended_action, RecommendedAction::throttle);
-    EXPECT_EQ(sixth.finding->recommended_action, RecommendedAction::disconnect);
+    EXPECT_EQ(sixth.finding->recommended_action, RecommendedAction::throttle);
     EXPECT_EQ(seventh.finding->observations_in_window, 6U);
     EXPECT_EQ(sixth.finding->applied_action, RecommendedAction::observe);
+}
+
+TEST(RuleDetectorTest, OneSignalNeverRecommendsDisconnect) {
+    for (const auto signal : {RuleSignal::movement_out_of_range, RuleSignal::replayed_sequence,
+         RuleSignal::movement_rate_exceeded, RuleSignal::speed_exceeded,
+         RuleSignal::teleport_distance_exceeded, RuleSignal::aim_snap_exceeded,
+         RuleSignal::ip_rate_exceeded, RuleSignal::movement_intent_queue_full,
+         RuleSignal::claimed_position_desync, RuleSignal::outside_world_bounds,
+         RuleSignal::client_timestamp_anomaly, RuleSignal::aim_precision_anomaly,
+         RuleSignal::trigger_timing_anomaly}) {
+        RuleDetector detector;
+        for (std::uint64_t tick = 0; tick != 20; ++tick) {
+            const auto observation = detector.observe(17, signal, tick);
+            ASSERT_TRUE(observation.finding);
+            EXPECT_NE(observation.finding->recommended_action, RecommendedAction::disconnect);
+        }
+        EXPECT_NE(rule_signal_id(signal), "unknown");
+    }
+}
+
+TEST(RuleDetectorTest, RecommendsDisconnectOnlyAfterIndependentCorroboration) {
+    RuleDetector detector;
+    ASSERT_TRUE(detector.observe(17, RuleSignal::speed_exceeded, 1).finding);
+    ASSERT_TRUE(detector.observe(17, RuleSignal::speed_exceeded, 2).finding);
+    for (std::uint64_t tick = 3; tick < 8; ++tick) {
+        const auto observation = detector.observe(17, RuleSignal::teleport_distance_exceeded, tick);
+        ASSERT_TRUE(observation.finding);
+        EXPECT_NE(observation.finding->recommended_action, RecommendedAction::disconnect);
+    }
+    const auto observation = detector.observe(17, RuleSignal::teleport_distance_exceeded, 8);
+    ASSERT_TRUE(observation.finding);
+    EXPECT_EQ(observation.finding->recommended_action, RecommendedAction::disconnect);
 }
 
 TEST(RuleDetectorTest, CountsRulesIndependentlyAndSeparatesPlayers) {

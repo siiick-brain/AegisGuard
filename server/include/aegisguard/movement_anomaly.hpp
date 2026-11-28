@@ -1,9 +1,12 @@
 #pragma once
 
 #include "aegisguard/protocol.hpp"
+#include "aegisguard/rule_detector.hpp"
 #include "aegisguard/simulation.hpp"
 
+#include <array>
 #include <chrono>
+#include <optional>
 
 namespace aegisguard {
 
@@ -42,6 +45,40 @@ private:
     Vec2 previous_position_;
     double previous_aim_angle_{};
     Clock::time_point previous_time_;
+};
+
+struct AimObservations {
+    bool precision{};
+    bool trigger_timing{};
+};
+
+class InputTelemetry {
+public:
+    using Clock = MovementAnomalyDetector::Clock;
+
+    explicit InputTelemetry(MovementAnomalyConfig config);
+    [[nodiscard]] std::optional<RuleSignal> observe(
+        const InputDecodeResult& input, Vec2 authoritative_position, Vec2 world_bounds,
+        Clock::time_point now) noexcept;
+    [[nodiscard]] AimObservations observe_aim(
+        AimGeometry geometry, bool fired, Clock::time_point now) noexcept;
+
+private:
+    static constexpr std::size_t kAimWindow = 8;
+    MovementAnomalyConfig config_;
+    std::array<double, kAimWindow> aim_errors_{};
+    std::array<double, kAimWindow> reaction_seconds_{};
+    std::size_t aim_count_{};
+    std::size_t reaction_count_{};
+    std::uint64_t aim_target_{};
+    Clock::time_point first_aligned_{};
+    bool recorded_reaction_{};
+    Clock::time_point last_receive_{};
+    Clock::time_point last_client_receive_{};
+    std::uint64_t last_client_time_ms_{};
+    unsigned outside_samples_{};
+    unsigned desync_samples_{};
+    bool have_received_{};
 };
 
 void validate_movement_anomaly_config(const MovementAnomalyConfig& config);

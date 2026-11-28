@@ -195,5 +195,98 @@ TEST(MovementAnomalyTest, RejectsInvalidThresholdConfiguration) {
     });
 }
 
+TEST(InputTelemetryTest, ReportsSustainedDesyncAndForgivesAnIsolatedCorrection) {
+    InputTelemetry detector({});
+    const auto now = Clock::time_point{};
+    const Vec2 world{100.0, 100.0};
+    const Vec2 authoritative{10.0, 10.0};
+    InputDecodeResult frame;
+    frame.movement = sample(16.0, 10.0);
+    EXPECT_FALSE(detector.observe(frame, authoritative, world, now));
+    frame.movement = sample(12.0, 10.0);
+    EXPECT_FALSE(detector.observe(frame, authoritative, world, now + std::chrono::milliseconds(150)));
+    frame.movement = sample(16.0, 10.0);
+    EXPECT_FALSE(detector.observe(frame, authoritative, world, now + std::chrono::milliseconds(170)));
+    EXPECT_FALSE(detector.observe(frame, authoritative, world, now + std::chrono::milliseconds(190)));
+    EXPECT_EQ(detector.observe(frame, authoritative, world, now + std::chrono::milliseconds(210)),
+              RuleSignal::claimed_position_desync);
+}
+
+TEST(InputTelemetryTest, ReportsRepeatedOutOfBoundsClaimsButToleratesEdgeRounding) {
+    InputTelemetry detector({});
+    const auto now = Clock::time_point{};
+    const Vec2 world{100.0, 100.0};
+    const Vec2 authoritative{100.0, 10.0};
+    InputDecodeResult frame;
+    frame.movement = sample(100.1, 10.0);
+    for (int i = 0; i < 4; ++i) {
+        EXPECT_FALSE(detector.observe(frame, authoritative, world, now));
+    }
+    frame.movement = sample(102.0, 10.0);
+    EXPECT_FALSE(detector.observe(frame, authoritative, world, now));
+    EXPECT_FALSE(detector.observe(frame, authoritative, world, now));
+    EXPECT_EQ(detector.observe(frame, authoritative, world, now), RuleSignal::outside_world_bounds);
+}
+
+TEST(InputTelemetryTest, ReportsTimestampRegressionAndImplausibleLeap) {
+    InputTelemetry detector({});
+    const auto now = Clock::time_point{};
+    const Vec2 world{100.0, 100.0};
+    const Vec2 authoritative{10.0, 10.0};
+    InputDecodeResult frame;
+    frame.movement = sample(10.0, 10.0);
+    frame.client_time_ms = 100;
+    EXPECT_FALSE(detector.observe(frame, authoritative, world, now));
+    EXPECT_FALSE(detector.observe(frame, authoritative, world, now + std::chrono::milliseconds(10)));
+    frame.client_time_ms = 0;
+    EXPECT_FALSE(detector.observe(frame, authoritative, world, now + std::chrono::milliseconds(20)));
+    frame.client_time_ms = 99;
+    EXPECT_EQ(detector.observe(frame, authoritative, world, now + std::chrono::milliseconds(30)),
+              RuleSignal::client_timestamp_anomaly);
+    frame.client_time_ms = 6000;
+    EXPECT_EQ(detector.observe(frame, authoritative, world, now + std::chrono::milliseconds(40)),
+              RuleSignal::client_timestamp_anomaly);
+    EXPECT_FALSE(detector.observe(frame, authoritative, world, now + std::chrono::seconds(6)));
+}
+
+TEST(InputTelemetryTest, ReportsConsistentCenterAimAndAcceptsVaryingAim) {
+    InputTelemetry centered({});
+    InputTelemetry varying({});
+    const auto start = Clock::time_point{};
+    for (int index = 0; index < 8; ++index) {
+        const auto when = start + std::chrono::milliseconds(100 * index);
+        EXPECT_EQ(centered.observe_aim({7, 0.0001, true}, true, when).precision, index == 7);
+        const double error = index % 2 == 0 ? 0.02 : -0.02;
+        EXPECT_FALSE(varying.observe_aim({7, error, true}, true, when).precision);
+    }
+}
+
+TEST(InputTelemetryTest, ReportsRepeatedEarlyAcquisitionsAndAcceptsNormalReactions) {
+    InputTelemetry fast({});
+    InputTelemetry ordinary({});
+    const auto start = Clock::time_point{};
+    for (int index = 0; index < 8; ++index) {
+        const auto when = start + std::chrono::milliseconds(300 * index);
+        for (auto* observer : {&fast, &ordinary}) {
+            EXPECT_FALSE(observer->observe_aim({}, false, when).trigger_timing);
+            EXPECT_FALSE(observer->observe_aim({7, 0.01, true}, false, when).trigger_timing);
+        }
+        EXPECT_EQ(fast.observe_aim({7, 0.01, true}, true,
+                  when + std::chrono::milliseconds(30)).trigger_timing, index == 7);
+        EXPECT_FALSE(ordinary.observe_aim({7, 0.01, true}, true,
+                     when + std::chrono::milliseconds(120)).trigger_timing);
+    }
+}
+
+TEST(InputTelemetryTest, RepeatedShotsAtAStationaryTargetDoNotRaiseAimSignals) {
+    InputTelemetry detector({});
+    const auto now = Clock::time_point{};
+    for (int index = 0; index < 20; ++index) {
+        const auto result = detector.observe_aim({7, 0.0, false}, true, now);
+        EXPECT_FALSE(result.precision);
+        EXPECT_FALSE(result.trigger_timing);
+    }
+}
+
 }  // namespace
 }  // namespace aegisguard

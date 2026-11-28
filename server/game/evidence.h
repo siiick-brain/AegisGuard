@@ -3,6 +3,8 @@
 #include "world_state.h"
 
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <iosfwd>
 #include <string>
 #include <string_view>
@@ -25,5 +27,18 @@ struct EvidenceCheckpoint {
     EvidenceCheckpoint& checkpoint, EvidenceRecord record);
 [[nodiscard]] bool verify_evidence(std::istream& input,
     const EvidenceCheckpoint& expected);
+
+class EvidenceFileWriter {
+public:
+    EvidenceFileWriter(const std::filesystem::path& log_path,
+                       const std::filesystem::path& checkpoint_path);
+    [[nodiscard]] bool append(EvidenceRecord record);
+
+private:
+    EvidenceCheckpoint checkpoint_;
+    std::ofstream log_;
+    std::ofstream trusted_;
+    bool failed_{};
+};
 
 }  // namespace aegisguard

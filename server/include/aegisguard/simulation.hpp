@@ -21,7 +21,7 @@ struct SimulationConfig {
     double weapon_range{20.0};
     double target_radius{0.5};
     std::uint32_t weapon_damage{25};
-    std::uint64_t maximum_rewind_ticks{6};
+    std::uint64_t maximum_rewind_ticks{12};
     std::uint64_t respawn_delay_ticks{180};
 };
 
@@ -37,6 +37,12 @@ struct PlayerState {
 struct PlayerInput {
     std::uint64_t player_id{};
     Vec2 movement{};
+};
+
+struct AimGeometry {
+    std::uint64_t target_id{};
+    double signed_error{};
+    bool target_moving{};
 };
 
 struct FireIntent {
@@ -65,6 +71,7 @@ enum class SimulationError {
 struct FireResult {
     SimulationError error{SimulationError::none};
     std::optional<std::uint64_t> hit_player_id;
+    std::uint32_t applied_damage{};
 };
 
 class Simulation {
@@ -77,6 +84,8 @@ public:
     [[nodiscard]] std::optional<PlayerState> player(std::uint64_t id) const;
     [[nodiscard]] std::uint64_t tick() const noexcept;
     [[nodiscard]] double fixed_delta_seconds() const noexcept;
+    [[nodiscard]] Vec2 world_bounds() const noexcept;
+    [[nodiscard]] AimGeometry aim_geometry(std::uint64_t player_id, double yaw) const noexcept;
 
 private:
     struct Snapshot {

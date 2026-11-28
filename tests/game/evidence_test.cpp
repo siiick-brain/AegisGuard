@@ -2,7 +2,9 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <sstream>
+#include <stdexcept>
 
 namespace aegisguard {
 namespace {
@@ -57,6 +59,67 @@ TEST(EvidenceEmptyTest, AcceptsEmptyLogOnlyWithGenesisCheckpoint) {
     EXPECT_TRUE(verify_evidence(empty, {}));
     std::istringstream missing;
     EXPECT_FALSE(verify_evidence(missing, {1, std::string(64, 'a')}));
+}
+
+class EvidenceFileTest : public testing::Test {
+protected:
+    void SetUp() override {
+        const auto ticks = std::chrono::steady_clock::now().time_since_epoch().count();
+        directory = std::filesystem::temp_directory_path() /
+            ("aegisguard-evidence-" + std::to_string(ticks));
+        ASSERT_TRUE(std::filesystem::create_directory(directory));
+        log_path = directory / "detection.log";
+        checkpoint_path = directory / "checkpoint";
+    }
+
+    void TearDown() override {
+        std::error_code ignored;
+        std::filesystem::remove(log_path, ignored);
+        std::filesystem::remove(checkpoint_path, ignored);
+        std::filesystem::remove(directory, ignored);
+    }
+
+    std::filesystem::path directory;
+    std::filesystem::path log_path;
+    std::filesystem::path checkpoint_path;
+};
+
+TEST_F(EvidenceFileTest, ResumesFromAnIndependentCheckpoint) {
+    {
+        EvidenceFileWriter writer(log_path, checkpoint_path);
+        ASSERT_TRUE(writer.append({"speed", 1, "session-1", "count=1"}));
+    }
+    {
+        EvidenceFileWriter writer(log_path, checkpoint_path);
+        ASSERT_TRUE(writer.append({"aim_snap", 2, "session-1", "count=2"}));
+    }
+    std::ifstream checkpoint(checkpoint_path, std::ios::binary);
+    EvidenceCheckpoint expected;
+    ASSERT_TRUE(checkpoint >> expected.count >> expected.digest);
+    EXPECT_EQ(expected.count, 1U);
+    ASSERT_TRUE(checkpoint >> expected.count >> expected.digest);
+    EXPECT_EQ(expected.count, 2U);
+    std::ifstream input(log_path, std::ios::binary);
+    EXPECT_TRUE(verify_evidence(input, expected));
+}
+
+TEST_F(EvidenceFileTest, RefusesToResumeWhenLogWasTruncated) {
+    {
+        EvidenceFileWriter writer(log_path, checkpoint_path);
+        ASSERT_TRUE(writer.append({"speed", 1, "session-1", "count=1"}));
+    }
+    std::filesystem::resize_file(log_path, 0);
+    EXPECT_THROW(EvidenceFileWriter(log_path, checkpoint_path), std::runtime_error);
+}
+
+TEST_F(EvidenceFileTest, RejectsPartialCheckpointAndSameFilePaths) {
+    {
+        EvidenceFileWriter writer(log_path, checkpoint_path);
+        ASSERT_TRUE(writer.append({"speed", 1, "session-1", "count=1"}));
+    }
+    std::filesystem::resize_file(checkpoint_path, std::filesystem::file_size(checkpoint_path) - 1);
+    EXPECT_THROW(EvidenceFileWriter(log_path, checkpoint_path), std::runtime_error);
+    EXPECT_THROW(EvidenceFileWriter(log_path, log_path), std::invalid_argument);
 }
 
 }  // namespace

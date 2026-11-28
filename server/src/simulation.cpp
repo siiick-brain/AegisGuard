@@ -214,6 +214,7 @@ FireResult Simulation::fire(const FireIntent& intent) {
                     config_.respawn_delay_ticks) {
         return {SimulationError::tick_overflow, std::nullopt};
     }
+    const auto applied_damage = std::min(config_.weapon_damage, target.health);
     if (target.health <= config_.weapon_damage) {
         target.health = 0;
         respawn_ticks_.insert_or_assign(
@@ -222,7 +223,7 @@ FireResult Simulation::fire(const FireIntent& intent) {
     } else {
         target.health -= config_.weapon_damage;
     }
-    return {SimulationError::none, hit_player};
+    return {SimulationError::none, hit_player, applied_damage};
 }
 
 std::optional<PlayerState> Simulation::player(std::uint64_t id) const {
@@ -239,6 +240,40 @@ std::uint64_t Simulation::tick() const noexcept {
 
 double Simulation::fixed_delta_seconds() const noexcept {
     return config_.fixed_delta_seconds;
+}
+
+Vec2 Simulation::world_bounds() const noexcept {
+    return {config_.world_width, config_.world_height};
+}
+
+AimGeometry Simulation::aim_geometry(std::uint64_t player_id, double yaw) const noexcept {
+    const auto shooter = players_.find(player_id);
+    if (shooter == players_.end() || shooter->second.health == 0 || !std::isfinite(yaw)) {
+        return {};
+    }
+
+    const Vec2 origin = shooter->second.position;
+    const double direction_x = std::cos(yaw);
+    const double direction_y = std::sin(yaw);
+    double nearest = std::numeric_limits<double>::infinity();
+    AimGeometry result;
+    for (const auto& [id, target] : players_) {
+        if (id == player_id || target.health == 0) {
+            continue;
+        }
+        const double x = target.position.x - origin.x;
+        const double y = target.position.y - origin.y;
+        const double along = x * direction_x + y * direction_y;
+        const double across = y * direction_x - x * direction_y;
+        if (along <= config_.target_radius || along > config_.weapon_range ||
+            along >= nearest || std::abs(across) > config_.target_radius) {
+            continue;
+        }
+        nearest = along;
+        const bool moving = std::hypot(target.velocity.x, target.velocity.y) >= 0.25;
+        result = {id, std::atan2(across, along), moving};
+    }
+    return result;
 }
 
 void Simulation::record_snapshot() {
