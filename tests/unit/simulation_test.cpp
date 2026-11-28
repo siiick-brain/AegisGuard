@@ -194,6 +194,20 @@ TEST(SimulationTest, ReportsActualDamageWhenConfiguredDamageExceedsRemainingHeal
     EXPECT_EQ(simulation.player(2)->health, 0U);
 }
 
+TEST(SimulationTest, AimGeometryUsesTheNearestLivingServerTarget) {
+    Simulation simulation;
+    ASSERT_EQ(simulation.add_player(1, {10.0, 10.0}), SimulationError::none);
+    ASSERT_EQ(simulation.add_player(2, {15.0, 10.0}), SimulationError::none);
+    ASSERT_EQ(simulation.add_player(3, {18.0, 10.0}), SimulationError::none);
+    const std::array inputs{PlayerInput{2, {1.0, 0.0}}};
+    ASSERT_EQ(simulation.step(inputs), SimulationError::none);
+    const auto geometry = simulation.aim_geometry(1, 0.0);
+    EXPECT_EQ(geometry.target_id, 2U);
+    EXPECT_DOUBLE_EQ(geometry.signed_error, 0.0);
+    EXPECT_TRUE(geometry.target_moving);
+    EXPECT_EQ(simulation.aim_geometry(1, std::numbers::pi).target_id, 0U);
+}
+
 TEST(SimulationTest, RewindUsesServerRecordedTargetPosition) {
     Simulation simulation;
     ASSERT_EQ(simulation.add_player(1, {10.0, 10.0}), SimulationError::none);

@@ -1,7 +1,9 @@
 #include "aegisguard/movement_anomaly.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <numeric>
 #include <stdexcept>
 
 namespace aegisguard {
@@ -80,6 +82,120 @@ MovementAnomaly MovementAnomalyDetector::observe(
     previous_aim_angle_ = frame.aim_angle_radians;
     previous_time_ = now;
     return MovementAnomaly::none;
+}
+
+InputTelemetry::InputTelemetry(MovementAnomalyConfig config) : config_(config) {
+    validate_movement_anomaly_config(config_);
+}
+
+std::optional<RuleSignal> InputTelemetry::observe(
+    const InputDecodeResult& input, Vec2 authoritative_position, Vec2 world_bounds,
+    Clock::time_point now) noexcept {
+    if (input.error != ProtocolError::none || (have_received_ && now < last_receive_)) {
+        return std::nullopt;
+    }
+    const double elapsed = have_received_
+        ? std::chrono::duration<double>(now - last_receive_).count() : 0.0;
+    last_receive_ = now;
+    have_received_ = true;
+
+    const double x = input.movement.reported_position_x;
+    const double y = input.movement.reported_position_y;
+    const double edge = config_.position_jitter_tolerance;
+    const bool outside = x < -edge || x > world_bounds.x + edge ||
+                         y < -edge || y > world_bounds.y + edge;
+    const double drift = std::hypot(x - authoritative_position.x, y - authoritative_position.y);
+    const double grace = config_.position_latency_grace_seconds;
+    const double tolerance = edge + config_.maximum_speed * (grace + std::min(grace, elapsed));
+    const auto sustained = [](unsigned& samples, bool exceeds_threshold) {
+        samples = exceeds_threshold ? samples + 1 : 0;
+        if (samples == 3) {
+            samples = 0;
+            return true;
+        }
+        return false;
+    };
+    const bool wall_signal = sustained(outside_samples_, outside);
+    const bool desync_signal = sustained(desync_samples_, !outside && drift > tolerance);
+
+    const auto stamp = input.client_time_ms;
+    bool timestamp_signal = false;
+    if (stamp != 0) {
+        if (last_client_time_ms_ != 0) {
+            const auto server_ms = std::chrono::duration<double, std::milli>(
+                now - last_client_receive_).count();
+            timestamp_signal = stamp < last_client_time_ms_ ||
+                (stamp > last_client_time_ms_ &&
+                 static_cast<double>(stamp - last_client_time_ms_) > server_ms + 5000.0);
+        }
+        if (!timestamp_signal) {
+            last_client_time_ms_ = stamp;
+            last_client_receive_ = now;
+        }
+    }
+    if (wall_signal) {
+        return RuleSignal::outside_world_bounds;
+    }
+    if (desync_signal) {
+        return RuleSignal::claimed_position_desync;
+    }
+    if (timestamp_signal) {
+        return RuleSignal::client_timestamp_anomaly;
+    }
+    return std::nullopt;
+}
+
+AimObservations InputTelemetry::observe_aim(
+    AimGeometry geometry, bool fired, Clock::time_point now) noexcept {
+    if (geometry.target_id == 0 || !geometry.target_moving ||
+        !std::isfinite(geometry.signed_error)) {
+        aim_target_ = 0;
+        if (fired) {
+            aim_count_ = 0;
+            reaction_count_ = 0;
+        }
+        return {};
+    }
+    if (geometry.target_id != aim_target_ || now < first_aligned_) {
+        aim_target_ = geometry.target_id;
+        first_aligned_ = now;
+        recorded_reaction_ = false;
+    }
+    if (!fired) {
+        return {};
+    }
+
+    AimObservations result;
+    aim_errors_[aim_count_++] = geometry.signed_error;
+    if (aim_count_ == aim_errors_.size()) {
+        const double mean = std::accumulate(aim_errors_.begin(), aim_errors_.end(), 0.0) /
+                            static_cast<double>(aim_errors_.size());
+        const double square_deviations = std::accumulate(
+            aim_errors_.begin(), aim_errors_.end(), 0.0, [mean](double sum, double error) {
+                const double deviation = error - mean;
+                return sum + deviation * deviation;
+            });
+        result.precision = std::abs(mean) <= 0.002 &&
+            square_deviations <= 0.0000001 * static_cast<double>(aim_errors_.size());
+        aim_count_ = 0;
+    }
+
+    if (!recorded_reaction_) {
+        recorded_reaction_ = true;
+        const double elapsed = std::chrono::duration<double>(now - first_aligned_).count();
+        if (elapsed > 0.065) {
+            reaction_count_ = 0;
+        } else {
+            reaction_seconds_[reaction_count_++] = elapsed;
+            if (reaction_count_ == reaction_seconds_.size()) {
+                const auto [shortest, longest] = std::minmax_element(
+                    reaction_seconds_.begin(), reaction_seconds_.end());
+                result.trigger_timing = *longest - *shortest <= 0.012;
+                reaction_count_ = 0;
+            }
+        }
+    }
+    return result;
 }
 
 }  // namespace aegisguard

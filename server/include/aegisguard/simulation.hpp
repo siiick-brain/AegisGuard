@@ -39,6 +39,12 @@ struct PlayerInput {
     Vec2 movement{};
 };
 
+struct AimGeometry {
+    std::uint64_t target_id{};
+    double signed_error{};
+    bool target_moving{};
+};
+
 struct FireIntent {
     std::uint64_t player_id{};
     double aim_angle_radians{};
@@ -78,6 +84,8 @@ public:
     [[nodiscard]] std::optional<PlayerState> player(std::uint64_t id) const;
     [[nodiscard]] std::uint64_t tick() const noexcept;
     [[nodiscard]] double fixed_delta_seconds() const noexcept;
+    [[nodiscard]] Vec2 world_bounds() const noexcept;
+    [[nodiscard]] AimGeometry aim_geometry(std::uint64_t player_id, double yaw) const noexcept;
 
 private:
     struct Snapshot {
