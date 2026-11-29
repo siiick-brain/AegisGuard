@@ -2,13 +2,11 @@
 
 ## Status
 
-The repository contains a TLS 1.3 TCP listener with session authentication and
-bounded frame parsing. It also has replay protection and per-connection rate
-limiting with fixed-tick simulation dispatch. Integration tests use loopback
-sockets and an ephemeral test certificate. This is a development service and
-not a production deployment. It defaults to loopback. Certificate provisioning
-and key rotation are not implemented. Neither are player provisioning or
-production monitoring.
+The TLS 1.3 listener authenticates sessions, bounds frame parsing and applies
+input on fixed simulation ticks. It publishes snapshots and uses separate
+connection, address and player rate limits. Integration tests use loopback
+sockets and ephemeral certificates. The listener defaults to loopback for
+local development.
 
 All listener callbacks and session validation run through one Asio strand.
 Simulation ticks use the same strand. `SessionStore` protects its data with a
@@ -68,6 +66,14 @@ at offsets 0 and 8. Each is 8 bytes. Offset 16 contains a one-byte player count
 from 0 through 16. Zero ack_seq means the server has applied no input for the
 recipient. The payload length is exactly 17 plus 23 times the count.
 
+The default snapshot rate is 20 Hz. Publication runs on simulation ticks,
+so the effective rate cannot exceed the simulation tick rate. Each snapshot includes its recipient and
+fills remaining slots with authenticated players who finished HELLO in ascending
+player ID order. The acknowledgement advances after the authoritative tick
+consumes the input. Each connection defaults to a 16-frame send queue and a
+requested 4096-byte TCP send buffer. A full queue closes the slow connection and
+increments the authenticated admin metric `aegisguard_slow_client_drops`.
+
 | Player offset | Bytes | Field | Values |
 |---:|---:|---|---|
 | 0 | 8 | id | Nonzero unsigned player ID |
@@ -97,9 +103,9 @@ by the fields below in order. Player IDs must be nonzero.
 
 Each payload is one unsigned 64-bit timestamp in milliseconds. PING carries
 the sender timestamp. PONG echoes it unchanged. The wire validator checks
-size and sequence. The live listener currently accepts HELLO and game
-intents. Snapshot, event and clock message transport follows the shared
-layout when its network track implements it.
+size and sequence. The listener answers authenticated PING frames after HELLO.
+The first snapshot can arrive independently of a PONG. Consumers dispatch
+received frames by message type.
 
 The shared vectors in [protocol-vectors.json](protocol-vectors.json) give
 hex bytes and expected results. The C++ tests compile these fixtures from
@@ -115,14 +121,20 @@ reading variable-length fields.
    that is not part of this repository.
 3. The service validates the credential and confirms that its player already
    exists in the simulation. Each player may have only one active connection.
-4. The client sends a version 4 HELLO followed by INPUT frames. The service revalidates the credential for every frame and every
-   simulation tick. Expiry or revocation closes the connection and removes
-   its movement intent.
+4. The client sends a version 4 HELLO followed by INPUT or PING frames. The
+   service revalidates the credential for every frame and simulation tick.
+   Expiry or revocation closes the connection and removes its movement intent.
 5. The service stores movement intents in a bounded FIFO for each connected
    player. The default queue holds 64 pending intents. Each simulation tick
    consumes one queued value and holds the last applied intent until the next
    value arrives. A full queue rejects the frame and closes the connection.
    Disconnecting removes that player's queue.
+
+A local demo can provision 1 to 16 players beginning at `demo_player_id`.
+The first credential uses `token_file` and additional credentials use
+`token_file.<id>`. Multiplayer token files must be outside the repository.
+The server creates them exclusively and removes this invocation's files if
+demo provisioning fails.
 
 Authentication and frame reads have separate deadlines. The TLS/authentication
 deadline is three seconds. A complete frame has a one-second deadline. The default
@@ -138,9 +150,8 @@ workload before deployment.
 
 Players begin with 100 health. A valid FIRE intent applies 25 damage to the
 nearest eligible player along the aim ray within 20 world units. The default
-target radius is 0.5 world units. FIRE uses one of the most recent seven
-server snapshots, including the current tick; references in the future or
-older than six ticks are rejected. Eliminated players stop moving and respawn
+target radius is 0.5 world units. FIRE uses the current server tick or one of the previous 12 ticks by default.
+The server rejects future or older references. Eliminated players stop moving and respawn
 with full health at their configured server-owned spawn position after 180
 simulation ticks. These values are prototype defaults, not gameplay balance
 results.
@@ -151,8 +162,14 @@ results.
 out-of-order input across movement and FIRE frames. It is scoped to one
 authenticated connection. `TokenBucket` uses a monotonic clock and rejects
 clock regression. Invalid framing and authentication close the connection
-without returning protocol detail to the client. Replay and rate-limit events
-do the same.
+without returning protocol detail to the client. Replay and the connection or
+IP rate guards also close the connection.
+
+The per-player limiter defaults to 120 frames per 1000 ms and retains up to
+1024 player rate records. Reconnecting within a window retains the same
+allowance. A frame rejected by this limiter gets EVENT REJECT reason 1 and
+consumes its inbound sequence. It does not advance the applied-input ACK. The
+connection remains open unless a separate guard or the send queue closes it.
 
 ## Movement anomaly gates
 
