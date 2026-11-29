@@ -99,6 +99,9 @@ by the fields below in order. Player IDs must be nonzero.
 | 7 | reject | Nonzero reason code u16 | 3 |
 | 8 | enforcement_notice | Action u8 (1 restrict or 2 kick), nonzero reason code u16 | 4 |
 
+The live REJECT codes are 1 for a per-player rate limit, 2 for a fire tick
+outside the rewind window, 3 for fire cooldown and 4 for other invalid fire.
+
 ### PING and PONG
 
 Each payload is one unsigned 64-bit timestamp in milliseconds. PING carries
@@ -151,7 +154,10 @@ workload before deployment.
 Players begin with 100 health. A valid FIRE intent applies 25 damage to the
 nearest eligible player along the aim ray within 20 world units. The default
 target radius is 0.5 world units. FIRE uses the current server tick or one of the previous 12 ticks by default.
-The server rejects future or older references. Eliminated players stop moving and respawn
+The server rejects future or older references. Successful damage produces a HIT event
+with the health actually removed. A rejected fire intent leaves health
+unchanged. If an INPUT also carries valid movement, that movement can still
+be applied independently. Eliminated players stop moving and respawn
 with full health at their configured server-owned spawn position after 180
 simulation ticks. These values are prototype defaults, not gameplay balance
 results.
