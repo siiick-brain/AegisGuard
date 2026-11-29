@@ -21,6 +21,11 @@ enum class RuleSignal {
     aim_snap_exceeded,
     ip_rate_exceeded,
     movement_intent_queue_full,
+    claimed_position_desync,
+    outside_world_bounds,
+    client_timestamp_anomaly,
+    aim_precision_anomaly,
+    trigger_timing_anomaly,
 };
 
 enum class RecommendedAction {
@@ -61,6 +66,7 @@ struct RuleObservationResult {
     std::optional<RuleFinding> finding;
 };
 
+[[nodiscard]] std::string_view rule_signal_id(RuleSignal signal) noexcept;
 [[nodiscard]] std::string_view rule_signal_description(RuleSignal signal) noexcept;
 
 class RuleDetector {

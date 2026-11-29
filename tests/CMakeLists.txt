@@ -19,10 +19,27 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(rapidcheck)
 
+set(protocol_vectors_file "${PROJECT_SOURCE_DIR}/docs/protocol-vectors.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${protocol_vectors_file}")
+file(READ "${protocol_vectors_file}" protocol_vectors)
+string(JSON vector_count LENGTH "${protocol_vectors}" vectors)
+math(EXPR last_vector "${vector_count} - 1")
+set(generated_vectors "")
+foreach(index RANGE 0 ${last_vector})
+    foreach(field IN ITEMS name hex error)
+        string(JSON vector_${field} GET "${protocol_vectors}" vectors ${index} ${field})
+    endforeach()
+    string(APPEND generated_vectors
+        "{\"${vector_name}\", \"${vector_hex}\", ProtocolError::${vector_error}},\n")
+endforeach()
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/protocol_vectors.inc"
+    CONTENT "${generated_vectors}")
+
 add_executable(aegisguard_simulation_tests
     unit/simulation_test.cpp
     unit/quadtree_test.cpp
     unit/protocol_test.cpp
+    unit/protocol_vectors_test.cpp
     unit/replay_session_test.cpp
     unit/rule_detector_test.cpp
     unit/network_service_test.cpp
@@ -34,6 +51,7 @@ add_executable(aegisguard_simulation_tests
     unit/server_config_test.cpp
     fuzz/fuzz_regression_test.cpp
 )
+target_include_directories(aegisguard_simulation_tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_definitions(aegisguard_simulation_tests PRIVATE
     AEGISGUARD_FUZZ_REGRESSION_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fuzz/regression"
 )

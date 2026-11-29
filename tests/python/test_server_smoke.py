@@ -356,22 +356,22 @@ class ServerSmokeTests(unittest.TestCase):
                     admin_port, ca_cert, "/metrics", admin_cert, admin_key
                 )
                 self.assertEqual(metrics_status, 200)
-                self.assertEqual(metrics_body, b"aegisguard_up 1\n")
+                self.assertEqual(
+                    metrics_body, b"aegisguard_up 1\naegisguard_slow_client_drops 0\n"
+                )
 
                 token = bytes.fromhex(token_path.read_text(encoding="ascii").strip())
                 self.assertEqual(len(token), 32)
-                hello = bytearray(b"AG\x03\x00\x00\x02")
-                hello.extend(bytes(8))
-                hello.extend(b"\x00\x03")
-                frame = bytearray(b"AG\x03\x01\x00\x0e")
-                frame.extend((1).to_bytes(8, "big"))
-                frame.extend((1000).to_bytes(2, "big", signed=True))
-                frame.extend((0).to_bytes(2, "big", signed=True))
-                frame.extend(bytes(2))
-                frame.extend((10000).to_bytes(4, "big", signed=True))
-                frame.extend((10000).to_bytes(4, "big", signed=True))
+                vector_path = Path(__file__).resolve().parents[2] / "docs/protocol-vectors.json"
+                vectors = json.loads(vector_path.read_text(encoding="utf-8"))["vectors"]
+                valid_frames = {
+                    vector["name"]: bytes.fromhex(vector["hex"])
+                    for vector in vectors if vector["valid"]
+                }
+                hello = valid_frames["hello"]
+                frame = valid_frames["input-movement"]
                 self.assertEqual(len(hello), 16)
-                self.assertEqual(len(frame), 28)
+                self.assertEqual(len(frame), 45)
 
                 game_context = ssl.create_default_context(cafile=str(ca_cert))
                 with socket.create_connection(("127.0.0.1", game_port), timeout=3) as raw:

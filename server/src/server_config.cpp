@@ -419,6 +419,15 @@ ServerConfig parse_server_config(std::string_view json) {
         take_number(fields, "movement_rate_capacity", config.movement_rate_capacity);
     config.movement_rate_per_second = take_number(
         fields, "movement_rate_per_second", config.movement_rate_per_second);
+    config.player_rate_limit = bounded_size(
+        take_unsigned(fields, "player_rate_limit", config.player_rate_limit), "player_rate_limit");
+    config.player_rate_window = bounded_milliseconds(
+        take_unsigned(fields, "player_rate_window_ms",
+                      static_cast<std::uint64_t>(config.player_rate_window.count())),
+        "player_rate_window_ms");
+    config.maximum_tracked_player_rates = bounded_size(
+        take_unsigned(fields, "maximum_tracked_player_rates", config.maximum_tracked_player_rates),
+        "maximum_tracked_player_rates");
     config.ip_rate_capacity =
         take_number(fields, "ip_rate_capacity", config.ip_rate_capacity);
     config.ip_rate_per_second =
@@ -431,6 +440,17 @@ ServerConfig parse_server_config(std::string_view json) {
         take_unsigned(fields, "maximum_queued_intents_per_player",
                       config.maximum_queued_intents_per_player),
         "maximum_queued_intents_per_player");
+    const auto snapshot_rate = take_unsigned(fields, "snapshot_rate_hz", config.snapshot_rate_hz);
+    if (snapshot_rate == 0 || snapshot_rate > 240) {
+        throw std::invalid_argument("snapshot_rate_hz must be between 1 and 240");
+    }
+    config.snapshot_rate_hz = static_cast<unsigned>(snapshot_rate);
+    config.maximum_outbound_frames = bounded_size(
+        take_unsigned(fields, "maximum_outbound_frames", config.maximum_outbound_frames),
+        "maximum_outbound_frames");
+    config.demo_player_count = bounded_size(
+        take_unsigned(fields, "demo_player_count", config.demo_player_count),
+        "demo_player_count");
     config.maximum_sessions = bounded_size(
         take_unsigned(fields, "maximum_sessions", config.maximum_sessions),
         "maximum_sessions");
@@ -448,7 +468,16 @@ ServerConfig parse_server_config(std::string_view json) {
     if (config.bind_address.empty() || config.maximum_connections == 0 ||
         config.authentication_timeout <= std::chrono::milliseconds::zero() ||
         config.frame_timeout <= std::chrono::milliseconds::zero() ||
+        config.player_rate_limit == 0 || config.maximum_tracked_player_rates == 0 ||
+        config.player_rate_window <= std::chrono::milliseconds::zero() ||
+        config.player_rate_window > std::chrono::minutes{1} ||
         config.maximum_sessions == 0 || config.demo_player_id == 0 ||
+        config.maximum_outbound_frames == 0 || config.maximum_outbound_frames > 1024 ||
+        config.demo_player_count == 0 || config.demo_player_count > 16 ||
+        config.demo_player_count > config.maximum_sessions ||
+        config.demo_player_count > config.maximum_connections ||
+        config.demo_player_count - 1 >
+            std::numeric_limits<std::uint64_t>::max() - config.demo_player_id ||
         !std::isfinite(config.movement_rate_capacity) ||
         config.movement_rate_capacity < 1.0 ||
         !std::isfinite(config.movement_rate_per_second) ||

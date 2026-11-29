@@ -183,14 +183,37 @@ TEST(SimulationTest, FireIncludesTargetsAtMaximumWeaponRange) {
     EXPECT_EQ(simulation.player(2)->health, 75U);
 }
 
-TEST(SimulationTest, RewindUsesServerRecordedTargetPosition) {
+TEST(SimulationTest, ReportsActualDamageWhenConfiguredDamageExceedsRemainingHealth) {
     SimulationConfig config;
-    config.maximum_rewind_ticks = 12;
+    config.weapon_damage = 60;
     Simulation simulation(config);
     ASSERT_EQ(simulation.add_player(1, {10.0, 10.0}), SimulationError::none);
     ASSERT_EQ(simulation.add_player(2, {15.0, 10.0}), SimulationError::none);
+    EXPECT_EQ(simulation.fire({1, 0.0, 0}).applied_damage, 60U);
+    EXPECT_EQ(simulation.fire({1, 0.0, 0}).applied_damage, 40U);
+    EXPECT_EQ(simulation.player(2)->health, 0U);
+}
+
+TEST(SimulationTest, AimGeometryUsesTheNearestLivingServerTarget) {
+    Simulation simulation;
+    ASSERT_EQ(simulation.add_player(1, {10.0, 10.0}), SimulationError::none);
+    ASSERT_EQ(simulation.add_player(2, {15.0, 10.0}), SimulationError::none);
+    ASSERT_EQ(simulation.add_player(3, {18.0, 10.0}), SimulationError::none);
+    const std::array inputs{PlayerInput{2, {1.0, 0.0}}};
+    ASSERT_EQ(simulation.step(inputs), SimulationError::none);
+    const auto geometry = simulation.aim_geometry(1, 0.0);
+    EXPECT_EQ(geometry.target_id, 2U);
+    EXPECT_DOUBLE_EQ(geometry.signed_error, 0.0);
+    EXPECT_TRUE(geometry.target_moving);
+    EXPECT_EQ(simulation.aim_geometry(1, std::numbers::pi).target_id, 0U);
+}
+
+TEST(SimulationTest, RewindUsesServerRecordedTargetPosition) {
+    Simulation simulation;
+    ASSERT_EQ(simulation.add_player(1, {10.0, 10.0}), SimulationError::none);
+    ASSERT_EQ(simulation.add_player(2, {15.0, 10.0}), SimulationError::none);
     const std::array inputs{PlayerInput{2, {0.0, 1.0}}};
-    for (int tick = 0; tick < 7; ++tick) {
+    for (int tick = 0; tick < 12; ++tick) {
         ASSERT_EQ(simulation.step(inputs), SimulationError::none);
     }
     ASSERT_GT(simulation.player(2)->position.y, 10.5);

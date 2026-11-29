@@ -55,6 +55,87 @@ std::int64_t read_i32(const std::uint8_t* bytes) noexcept {
     return static_cast<std::int64_t>(raw) - 4294967296LL;
 }
 
+DecodeResult decode_movement_payload(
+    const std::uint8_t* payload, std::uint64_t sequence) noexcept {
+    const std::int32_t x = read_i16(payload);
+    const std::int32_t y = read_i16(payload + 2);
+    if (std::abs(x) > 1000 || std::abs(y) > 1000) {
+        return {ProtocolError::invalid_movement, {}};
+    }
+
+    const auto angle = read_u16(payload + 4);
+    const std::int64_t position_x = read_i32(payload + 6);
+    const std::int64_t position_y = read_i32(payload + 10);
+    return {ProtocolError::none,
+        MoveFrame{
+            sequence,
+            static_cast<double>(x) / kMovementScale,
+            static_cast<double>(y) / kMovementScale,
+            static_cast<double>(angle) * kAngleScale,
+            static_cast<double>(position_x) / kPositionScale,
+            static_cast<double>(position_y) / kPositionScale}};
+}
+
+ProtocolError check_frame_size(std::size_t actual, std::size_t expected) noexcept {
+    if (actual < expected) {
+        return ProtocolError::incomplete_frame;
+    }
+    if (actual > expected) {
+        return ProtocolError::trailing_bytes;
+    }
+    return ProtocolError::none;
+}
+
+bool valid_snapshot(std::span<const std::uint8_t> payload) noexcept {
+    const auto count = payload[16];
+    if (payload.size() != kSnapshotPrefixSize + count * kSnapshotPlayerSize) {
+        return false;
+    }
+    for (std::size_t offset = kSnapshotPrefixSize; offset < payload.size();
+         offset += kSnapshotPlayerSize) {
+        if (read_u64(payload.data() + offset) == 0 ||
+            (payload[offset + 22] & 0xfcU) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool valid_event(std::span<const std::uint8_t> payload) noexcept {
+    const auto* data = payload.data();
+    const auto size = payload.size();
+    switch (payload[0]) {
+    case 1:  // Hit
+        return size == 27 && read_u64(data + 1) != 0 &&
+            read_u64(data + 9) != 0 && read_u16(data + 17) != 0;
+    case 2:  // Kill
+        return size == 25 && read_u64(data + 1) != 0 && read_u64(data + 9) != 0;
+    case 3:  // Death
+    case 4:  // Respawn
+        return size == 17 && read_u64(data + 1) != 0;
+    case 5:  // Round start
+        return size == 9;
+    case 6: {  // Round end
+        if (size < 10 || size != 10U + 10U * payload[9]) {
+            return false;
+        }
+        for (std::size_t offset = 10; offset < size; offset += 10) {
+            if (read_u64(data + offset) == 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+    case 7:  // Reject
+        return size == 3 && read_u16(data + 1) != 0;
+    case 8:  // Enforcement notice
+        return size == 4 && (payload[1] == 1 || payload[1] == 2) &&
+            read_u16(data + 2) != 0;
+    default:
+        return false;
+    }
+}
+
 }  // namespace
 
 ProtocolHeader decode_protocol_header(
@@ -68,27 +149,39 @@ ProtocolHeader decode_protocol_header(
     if (bytes[2] != kProtocolVersion) {
         return {ProtocolError::unsupported_version, 0, 0, 0};
     }
-    if (bytes[3] != kHelloMessageType && bytes[3] != kMoveMessageType &&
-        bytes[3] != kFireMessageType) {
+    const auto type = bytes[3];
+    if (type > kPongMessageType) {
         return {ProtocolError::unknown_message_type, 0, 0, 0};
     }
 
-    const std::size_t payload_size = read_u16(bytes.data() + 4);
-    if (payload_size > kMovePayloadSize) {
+    const auto payload_size = read_u16(bytes.data() + 4);
+    const auto maximum = type <= kFireMessageType ? kMaximumPayloadSize
+                                                 : kMaximumWirePayloadSize;
+    if (payload_size > maximum) {
         return {ProtocolError::payload_too_large, 0, 0, 0};
     }
-    std::size_t expected_size = kFirePayloadSize;
-    if (bytes[3] == kHelloMessageType) {
-        expected_size = kHelloPayloadSize;
-    } else if (bytes[3] == kMoveMessageType) {
-        expected_size = kMovePayloadSize;
+    bool valid_size = false;
+    switch (type) {
+    case kHelloMessageType: valid_size = payload_size == kHelloPayloadSize; break;
+    case kMoveMessageType: valid_size = payload_size == kMovePayloadSize; break;
+    case kFireMessageType: valid_size = payload_size == kFirePayloadSize; break;
+    case kInputMessageType: valid_size = payload_size == kInputPayloadSize; break;
+    case kSnapshotMessageType:
+        valid_size = payload_size >= kSnapshotPrefixSize &&
+            (payload_size - kSnapshotPrefixSize) % kSnapshotPlayerSize == 0;
+        break;
+    case kEventMessageType:
+        valid_size = payload_size >= 3 && payload_size <= 170;
+        break;
+    case kPingMessageType:
+    case kPongMessageType: valid_size = payload_size == 8; break;
     }
-    if (payload_size != expected_size) {
+    if (!valid_size) {
         return {ProtocolError::invalid_payload_length, 0, 0, 0};
     }
     const std::uint64_t sequence = read_u64(bytes.data() + 6);
-    if ((bytes[3] == kHelloMessageType && sequence != 0) ||
-        (bytes[3] != kHelloMessageType && sequence == 0)) {
+    if ((type == kHelloMessageType && sequence != 0) ||
+        (type != kHelloMessageType && sequence == 0)) {
         return {ProtocolError::invalid_sequence, 0, 0, 0};
     }
     return {ProtocolError::none, bytes[3],
@@ -132,23 +225,7 @@ DecodeResult decode_move_frame(std::span<const std::uint8_t> bytes) noexcept {
         return {ProtocolError::trailing_bytes, {}};
     }
 
-    const std::int32_t x = read_i16(bytes.data() + kProtocolHeaderSize);
-    const std::int32_t y = read_i16(bytes.data() + kProtocolHeaderSize + 2);
-    if (std::abs(x) > 1000 || std::abs(y) > 1000) {
-        return {ProtocolError::invalid_movement, {}};
-    }
-
-    const auto angle = read_u16(bytes.data() + kProtocolHeaderSize + 4);
-    const std::int64_t position_x = read_i32(bytes.data() + kProtocolHeaderSize + 6);
-    const std::int64_t position_y = read_i32(bytes.data() + kProtocolHeaderSize + 10);
-    return {ProtocolError::none,
-        MoveFrame{
-            header.sequence,
-            static_cast<double>(x) / kMovementScale,
-            static_cast<double>(y) / kMovementScale,
-            static_cast<double>(angle) * kAngleScale,
-            static_cast<double>(position_x) / kPositionScale,
-            static_cast<double>(position_y) / kPositionScale}};
+    return decode_movement_payload(bytes.data() + kProtocolHeaderSize, header.sequence);
 }
 
 FireDecodeResult decode_fire_frame(
@@ -175,6 +252,56 @@ FireDecodeResult decode_fire_frame(
             static_cast<double>(
                 read_u16(bytes.data() + kProtocolHeaderSize)) * kAngleScale,
             read_u64(bytes.data() + kProtocolHeaderSize + 2)}};
+}
+
+InputDecodeResult decode_input_frame(
+    std::span<const std::uint8_t> bytes) noexcept {
+    const auto header = decode_protocol_header(bytes);
+    if (header.error != ProtocolError::none) {
+        return {header.error};
+    }
+    if (header.message_type != kInputMessageType) {
+        return {ProtocolError::unknown_message_type};
+    }
+    const auto error = check_frame_size(bytes.size(), kMaximumInputFrameSize);
+    if (error != ProtocolError::none) {
+        return {error};
+    }
+    const auto* payload = bytes.data() + kProtocolHeaderSize;
+    const auto buttons = payload[22];
+    if ((buttons & ~kFireButton) != 0) {
+        return {ProtocolError::invalid_payload};
+    }
+    const auto move = decode_movement_payload(payload, header.sequence);
+    return {move.error, move.frame, read_u64(payload + 14),
+            read_u64(payload + 23), buttons};
+}
+
+ProtocolError validate_wire_frame(std::span<const std::uint8_t> bytes) noexcept {
+    const auto header = decode_protocol_header(bytes);
+    if (header.error != ProtocolError::none) {
+        return header.error;
+    }
+    const auto size_error = check_frame_size(
+        bytes.size(), kProtocolHeaderSize + header.payload_size);
+    if (size_error != ProtocolError::none) {
+        return size_error;
+    }
+    const auto payload = bytes.subspan(kProtocolHeaderSize);
+    switch (header.message_type) {
+    case kHelloMessageType: return decode_hello_frame(bytes).error;
+    case kMoveMessageType: return decode_move_frame(bytes).error;
+    case kFireMessageType: return decode_fire_frame(bytes).error;
+    case kInputMessageType: return decode_input_frame(bytes).error;
+    case kSnapshotMessageType:
+        return valid_snapshot(payload) ? ProtocolError::none
+                                       : ProtocolError::invalid_payload;
+    case kEventMessageType:
+        return valid_event(payload) ? ProtocolError::none
+                                    : ProtocolError::invalid_payload;
+    default:
+        return ProtocolError::none;
+    }
 }
 
 ProtocolError SequenceGuard::accept(std::uint64_t sequence) noexcept {

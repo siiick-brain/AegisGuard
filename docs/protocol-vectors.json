@@ -1,0 +1,344 @@
+{
+  "version": 4,
+  "vectors": [
+    {
+      "name": "hello",
+      "message": "HELLO",
+      "valid": true,
+      "error": "none",
+      "hex": "41470400000200000000000000000004"
+    },
+    {
+      "name": "hello-invalid",
+      "message": "HELLO",
+      "valid": false,
+      "error": "unsupported_version",
+      "hex": "41470400000200000000000000000003"
+    },
+    {
+      "name": "hello-truncated",
+      "message": "HELLO",
+      "valid": false,
+      "error": "incomplete_frame",
+      "hex": "414704000002000000000000000000"
+    },
+    {
+      "name": "input-movement",
+      "message": "INPUT",
+      "valid": true,
+      "error": "none",
+      "hex": "41470403001f000000000000000103e80000000000002710000027100000000000000000000000000000000000"
+    },
+    {
+      "name": "input-movement-invalid",
+      "message": "INPUT",
+      "valid": false,
+      "error": "invalid_payload",
+      "hex": "41470403001f000000000000000103e80000000000002710000027100000000000000000800000000000000000"
+    },
+    {
+      "name": "input-movement-truncated",
+      "message": "INPUT",
+      "valid": false,
+      "error": "incomplete_frame",
+      "hex": "41470403001f000000000000000103e800000000000027100000271000000000000000000000000000000000"
+    },
+    {
+      "name": "snapshot-one",
+      "message": "SNAPSHOT",
+      "valid": true,
+      "error": "none",
+      "hex": "4147040400280000000000000001000000000000001e000000000000000101000000000000000700002710ffffff0680000000006401"
+    },
+    {
+      "name": "snapshot-one-invalid",
+      "message": "SNAPSHOT",
+      "valid": false,
+      "error": "invalid_payload",
+      "hex": "4147040400280000000000000001000000000000001e000000000000000101000000000000000700002710ffffff0680000000006404"
+    },
+    {
+      "name": "snapshot-one-truncated",
+      "message": "SNAPSHOT",
+      "valid": false,
+      "error": "incomplete_frame",
+      "hex": "4147040400280000000000000001000000000000001e000000000000000101000000000000000700002710ffffff06800000000064"
+    },
+    {
+      "name": "ping",
+      "message": "PING",
+      "valid": true,
+      "error": "none",
+      "hex": "414704060008000000000000000100000000000003e8"
+    },
+    {
+      "name": "ping-invalid",
+      "message": "PING",
+      "valid": false,
+      "error": "invalid_sequence",
+      "hex": "414704060008000000000000000000000000000003e8"
+    },
+    {
+      "name": "ping-truncated",
+      "message": "PING",
+      "valid": false,
+      "error": "incomplete_frame",
+      "hex": "414704060008000000000000000100000000000003"
+    },
+    {
+      "name": "pong",
+      "message": "PONG",
+      "valid": true,
+      "error": "none",
+      "hex": "414704070008000000000000000100000000000003e8"
+    },
+    {
+      "name": "pong-invalid",
+      "message": "PONG",
+      "valid": false,
+      "error": "invalid_sequence",
+      "hex": "414704070008000000000000000000000000000003e8"
+    },
+    {
+      "name": "pong-truncated",
+      "message": "PONG",
+      "valid": false,
+      "error": "incomplete_frame",
+      "hex": "414704070008000000000000000100000000000003"
+    },
+    {
+      "name": "hit",
+      "message": "EVENT",
+      "event": "hit",
+      "valid": true,
+      "error": "none",
+      "hex": "41470405001b000000000000000101000000000000000700000000000000090019000000000000000a"
+    },
+    {
+      "name": "hit-invalid",
+      "message": "EVENT",
+      "event": "hit",
+      "valid": false,
+      "error": "invalid_payload",
+      "hex": "41470405001b000000000000000101000000000000000700000000000000090000000000000000000a"
+    },
+    {
+      "name": "hit-truncated",
+      "message": "EVENT",
+      "event": "hit",
+      "valid": false,
+      "error": "incomplete_frame",
+      "hex": "41470405001b00000000000000010100000000000000070000000000000009001900000000000000"
+    },
+    {
+      "name": "kill",
+      "message": "EVENT",
+      "event": "kill",
+      "valid": true,
+      "error": "none",
+      "hex": "41470405001900000000000000010200000000000000070000000000000009000000000000000a"
+    },
+    {
+      "name": "kill-invalid",
+      "message": "EVENT",
+      "event": "kill",
+      "valid": false,
+      "error": "invalid_payload",
+      "hex": "41470405001900000000000000010200000000000000000000000000000009000000000000000a"
+    },
+    {
+      "name": "kill-truncated",
+      "message": "EVENT",
+      "event": "kill",
+      "valid": false,
+      "error": "incomplete_frame",
+      "hex": "4147040500190000000000000001020000000000000007000000000000000900000000000000"
+    },
+    {
+      "name": "death",
+      "message": "EVENT",
+      "event": "death",
+      "valid": true,
+      "error": "none",
+      "hex": "4147040500110000000000000001030000000000000009000000000000000a"
+    },
+    {
+      "name": "death-invalid",
+      "message": "EVENT",
+      "event": "death",
+      "valid": false,
+      "error": "invalid_payload",
+      "hex": "4147040500110000000000000001030000000000000000000000000000000a"
+    },
+    {
+      "name": "death-truncated",
+      "message": "EVENT",
+      "event": "death",
+      "valid": false,
+      "error": "incomplete_frame",
+      "hex": "414704050011000000000000000103000000000000000900000000000000"
+    },
+    {
+      "name": "respawn",
+      "message": "EVENT",
+      "event": "respawn",
+      "valid": true,
+      "error": "none",
+      "hex": "4147040500110000000000000001040000000000000009000000000000000a"
+    },
+    {
+      "name": "respawn-invalid",
+      "message": "EVENT",
+      "event": "respawn",
+      "valid": false,
+      "error": "invalid_payload",
+      "hex": "4147040500110000000000000001040000000000000000000000000000000a"
+    },
+    {
+      "name": "respawn-truncated",
+      "message": "EVENT",
+      "event": "respawn",
+      "valid": false,
+      "error": "incomplete_frame",
+      "hex": "414704050011000000000000000104000000000000000900000000000000"
+    },
+    {
+      "name": "round_start",
+      "message": "EVENT",
+      "event": "round_start",
+      "valid": true,
+      "error": "none",
+      "hex": "414704050009000000000000000105000000000000000a"
+    },
+    {
+      "name": "round_start-invalid",
+      "message": "EVENT",
+      "event": "round_start",
+      "valid": false,
+      "error": "invalid_payload",
+      "hex": "4147040500050000000000000001050000000a"
+    },
+    {
+      "name": "round_start-truncated",
+      "message": "EVENT",
+      "event": "round_start",
+      "valid": false,
+      "error": "incomplete_frame",
+      "hex": "41470405000900000000000000010500000000000000"
+    },
+    {
+      "name": "round_end",
+      "message": "EVENT",
+      "event": "round_end",
+      "valid": true,
+      "error": "none",
+      "hex": "414704050014000000000000000106000000000000001e010000000000000007000a"
+    },
+    {
+      "name": "round_end-invalid",
+      "message": "EVENT",
+      "event": "round_end",
+      "valid": false,
+      "error": "invalid_payload",
+      "hex": "414704050014000000000000000106000000000000001e020000000000000007000a"
+    },
+    {
+      "name": "round_end-truncated",
+      "message": "EVENT",
+      "event": "round_end",
+      "valid": false,
+      "error": "incomplete_frame",
+      "hex": "414704050014000000000000000106000000000000001e01000000000000000700"
+    },
+    {
+      "name": "reject",
+      "message": "EVENT",
+      "event": "reject",
+      "valid": true,
+      "error": "none",
+      "hex": "4147040500030000000000000001070001"
+    },
+    {
+      "name": "reject-invalid",
+      "message": "EVENT",
+      "event": "reject",
+      "valid": false,
+      "error": "invalid_payload",
+      "hex": "4147040500030000000000000001070000"
+    },
+    {
+      "name": "reject-truncated",
+      "message": "EVENT",
+      "event": "reject",
+      "valid": false,
+      "error": "incomplete_frame",
+      "hex": "41470405000300000000000000010700"
+    },
+    {
+      "name": "enforcement_notice",
+      "message": "EVENT",
+      "event": "enforcement_notice",
+      "valid": true,
+      "error": "none",
+      "hex": "414704050004000000000000000108010001"
+    },
+    {
+      "name": "enforcement_notice-invalid",
+      "message": "EVENT",
+      "event": "enforcement_notice",
+      "valid": false,
+      "error": "invalid_payload",
+      "hex": "414704050004000000000000000108030001"
+    },
+    {
+      "name": "enforcement_notice-truncated",
+      "message": "EVENT",
+      "event": "enforcement_notice",
+      "valid": false,
+      "error": "incomplete_frame",
+      "hex": "4147040500040000000000000001080100"
+    },
+    {
+      "name": "input-fire",
+      "message": "INPUT",
+      "valid": true,
+      "error": "none",
+      "hex": "41470403001f000000000000000103e80000000000002710000027100000000000000000010000000000000000"
+    },
+    {
+      "name": "snapshot-empty",
+      "message": "SNAPSHOT",
+      "valid": true,
+      "error": "none",
+      "hex": "4147040400110000000000000001000000000000001e000000000000000100"
+    },
+    {
+      "name": "snapshot-max",
+      "message": "SNAPSHOT",
+      "valid": true,
+      "error": "none",
+      "hex": "4147040401810000000000000001000000000000001e000000000000000110000000000000000100002710ffffff0680000000006401000000000000000200002710ffffff0680000000006401000000000000000300002710ffffff0680000000006401000000000000000400002710ffffff0680000000006401000000000000000500002710ffffff0680000000006401000000000000000600002710ffffff0680000000006401000000000000000700002710ffffff0680000000006401000000000000000800002710ffffff0680000000006401000000000000000900002710ffffff0680000000006401000000000000000a00002710ffffff0680000000006401000000000000000b00002710ffffff0680000000006401000000000000000c00002710ffffff0680000000006401000000000000000d00002710ffffff0680000000006401000000000000000e00002710ffffff0680000000006401000000000000000f00002710ffffff0680000000006401000000000000001000002710ffffff0680000000006401"
+    },
+    {
+      "name": "old-hello",
+      "message": "HELLO",
+      "valid": false,
+      "error": "unsupported_version",
+      "hex": "41470300000200000000000000000003"
+    },
+    {
+      "name": "input-direction-out-of-range",
+      "message": "INPUT",
+      "valid": false,
+      "error": "invalid_movement",
+      "hex": "41470403001f000000000000000103e90000000000002710000027100000000000000000000000000000000000"
+    },
+    {
+      "name": "snapshot-count-mismatch",
+      "message": "SNAPSHOT",
+      "valid": false,
+      "error": "invalid_payload",
+      "hex": "4147040400280000000000000001000000000000001e000000000000000102000000000000000700002710ffffff0680000000006401"
+    }
+  ]
+}
