@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import subprocess
 import socket
 import ssl
@@ -122,6 +123,8 @@ def test_live_snapshot_stream_and_slow_peer_metric(tmp_path: Path) -> None:
     token = tmp_path / "player.token"
     token_b = tmp_path / "player.token.8"
     config = tmp_path / "server.json"
+    evidence = tmp_path / "evidence.log"
+    checkpoint = tmp_path / "evidence.checkpoint"
     config.write_text(json.dumps({
         "port": port,
         "admin_port": admin_port,
@@ -133,6 +136,8 @@ def test_live_snapshot_stream_and_slow_peer_metric(tmp_path: Path) -> None:
         "frame_timeout_ms": 30000,
         "snapshot_rate_hz": 20,
         "maximum_outbound_frames": 2,
+        "evidence_log_path": str(evidence),
+        "evidence_checkpoint_path": str(checkpoint),
     }), encoding="utf-8")
     with subprocess.Popen([str(binary), "--config", str(config)],
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as server:
@@ -173,10 +178,44 @@ def test_live_snapshot_stream_and_slow_peer_metric(tmp_path: Path) -> None:
                         time.sleep(0.2)
                     else:
                         raise AssertionError("slow peer did not increment the drop metric")
+
+            with connect(context, port) as audited:
+                authenticate(audited, token)
+                deadline = time.monotonic() + PORTABLE_TIMEOUT
+                read_snapshot(audited, deadline)
+                stamp = bytes.fromhex("0000000000001234")
+                ping = HEADER.pack(b"AG", 4, 6, len(stamp), 1) + stamp
+                audited.sendall(ping)
+                kind, payload = read_frame(audited, deadline)
+                while kind != 7:
+                    kind, payload = read_frame(audited, deadline)
+                assert payload == stamp
+                audited.sendall(ping)
+                while not evidence.read_bytes():
+                    if time.monotonic() >= deadline:
+                        raise AssertionError("replayed sequence did not produce evidence")
+                    time.sleep(0.02)
         finally:
             if server.poll() is None:
                 server.terminate()
                 server.wait(timeout=5)
+
+    entries = evidence.read_text(encoding="ascii").splitlines()
+    assert len(entries) == 1
+    _, tick, rule, session, measurements = entries[0].split("\t")
+    assert int(tick) >= 0
+    assert rule == "replayed_sequence"
+    assert re.fullmatch(r"[a-f0-9]{32}", session)
+    assert token.read_text(encoding="ascii").strip() not in entries[0]
+    assert measurements == "observations=1"
+    count, digest = checkpoint.read_text(encoding="ascii").splitlines()[-1].split()
+    verify = build / ("aegisguard_evidence_verify.exe" if os.name == "nt" else "aegisguard_evidence_verify")
+    verification = subprocess.run(
+        [str(verify), str(evidence), count, digest],
+        text=True, capture_output=True, timeout=5, check=False,
+    )
+    assert verification.returncode == 0, verification.stderr
+    assert verification.stdout.strip() == "OK"
 
     first, second = token.read_bytes(), token_b.read_bytes()
     assert first != second
@@ -185,6 +224,25 @@ def test_live_snapshot_stream_and_slow_peer_metric(tmp_path: Path) -> None:
                               timeout=5, check=False)
     assert rejected.returncode != 0
     assert (token.read_bytes(), token_b.read_bytes()) == (first, second)
+
+    shared_token = tmp_path / "shared.token"
+    try:
+        os.link(evidence, shared_token)
+    except OSError:
+        pass
+    else:
+        alias_config = tmp_path / "alias.json"
+        alias_settings = json.loads(config.read_text(encoding="utf-8"))
+        alias_settings.update(token_file=str(shared_token), demo_player_count=1)
+        alias_config.write_text(json.dumps(alias_settings), encoding="utf-8")
+        before = evidence.read_bytes()
+        rejected = subprocess.run(
+            [str(binary), "--config", str(alias_config)],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        assert rejected.returncode != 0
+        assert "evidence paths must not share a demo token path" in rejected.stderr
+        assert evidence.read_bytes() == before
 
     rollback_token = tmp_path / "rollback.token"
     blocked_token = tmp_path / "rollback.token.8"

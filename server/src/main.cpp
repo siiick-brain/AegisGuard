@@ -641,7 +641,6 @@ int main(int argc, char** argv) {
         auto admin_tls = make_server_tls(config, true);
         aegisguard::Simulation simulation(config.simulation);
         aegisguard::SessionStore sessions(config.maximum_sessions);
-        provision_demo_players(config, simulation, sessions);
 
         aegisguard::NetworkServiceConfig network_config;
         network_config.endpoint = Tcp::endpoint(
@@ -663,6 +662,8 @@ int main(int argc, char** argv) {
         network_config.snapshot_rate_hz = config.snapshot_rate_hz;
         network_config.maximum_outbound_frames = config.maximum_outbound_frames;
         network_config.movement_anomaly.maximum_speed = config.simulation.max_speed;
+        network_config.evidence_log_path = config.evidence_log_path;
+        network_config.evidence_checkpoint_path = config.evidence_checkpoint_path;
         network_config.on_error = [](std::error_code error) {
             aegisguard::write_json_log(
                 "error", "network_service_error", error.message());
@@ -673,8 +674,26 @@ int main(int argc, char** argv) {
                 aegisguard::rule_signal_description(finding.signal));
         };
 
+        if (!config.evidence_log_path.empty()) {
+            namespace fs = std::filesystem;
+            const auto log = fs::weakly_canonical(fs::absolute(config.evidence_log_path));
+            const auto checkpoint = fs::weakly_canonical(fs::absolute(config.evidence_checkpoint_path));
+            for (std::size_t i = 0; i < config.demo_player_count; ++i) {
+                const auto name = i == 0 ? config.token_file
+                    : config.token_file + "." + std::to_string(config.demo_player_id + i);
+                const auto token = fs::weakly_canonical(fs::absolute(name));
+                const auto shares_token = [&](const fs::path& path) {
+                    return token == path ||
+                        (fs::exists(token) && fs::exists(path) && fs::equivalent(token, path));
+                };
+                if (shares_token(log) || shares_token(checkpoint)) {
+                    throw std::invalid_argument("evidence paths must not share a demo token path");
+                }
+            }
+        }
         aegisguard::NetworkService game_service(
             io, game_tls, sessions, simulation, std::move(network_config));
+        provision_demo_players(config, simulation, sessions);
         AdminService admin_service(*io, Tcp::endpoint(
             asio::ip::make_address(config.bind_address), config.admin_port), admin_tls, game_service);
         asio::signal_set signals(*io, SIGINT, SIGTERM);

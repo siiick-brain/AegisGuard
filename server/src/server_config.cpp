@@ -458,6 +458,11 @@ ServerConfig parse_server_config(std::string_view json) {
     config.tls_private_key = take_path(fields, "tls_private_key");
     config.admin_ca_certificate = take_path(fields, "admin_ca_certificate");
     config.token_file = take_path(fields, "token_file");
+    config.evidence_log_path = take_path(fields, "evidence_log_path");
+    config.evidence_checkpoint_path = take_path(fields, "evidence_checkpoint_path");
+    if (config.evidence_log_path.empty() != config.evidence_checkpoint_path.empty()) {
+        throw std::invalid_argument("evidence log and checkpoint paths must be configured together");
+    }
     config.demo_player_id = take_unsigned(fields, "demo_player_id", config.demo_player_id);
     config.initial_position.x = take_number(fields, "initial_x", config.initial_position.x);
     config.initial_position.y = take_number(fields, "initial_y", config.initial_position.y);
