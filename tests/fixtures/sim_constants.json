@@ -1,0 +1,6 @@
+{
+  "world_width": 100,
+  "world_height": 100,
+  "max_speed": 5,
+  "fixed_delta_seconds": 0.016666666666666666
+}
