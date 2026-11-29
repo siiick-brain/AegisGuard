@@ -1,5 +1,7 @@
 #include "aegisguard/rule_detector.hpp"
 
+#include <algorithm>
+#include <array>
 #include <iterator>
 #include <stdexcept>
 
@@ -7,8 +9,8 @@ namespace aegisguard {
 namespace {
 
 RecommendedAction recommended_action(
-    std::size_t observations, const RuleDetectorConfig& config) noexcept {
-    if (observations >= config.disconnect_threshold) {
+    std::size_t observations, bool corroborated, const RuleDetectorConfig& config) noexcept {
+    if (corroborated && observations >= config.disconnect_threshold) {
         return RecommendedAction::disconnect;
     }
     if (observations >= config.throttle_threshold) {
@@ -21,6 +23,18 @@ RecommendedAction recommended_action(
 }
 
 }  // namespace
+
+std::string_view rule_signal_id(RuleSignal signal) noexcept {
+    constexpr std::array<std::string_view, 13> ids{
+        "movement_out_of_range", "replayed_sequence", "movement_rate_exceeded",
+        "speed_exceeded", "teleport_distance_exceeded", "aim_snap_exceeded",
+        "ip_rate_exceeded", "movement_intent_queue_full", "claimed_position_desync",
+        "outside_world_bounds", "client_timestamp_anomaly", "aim_precision_anomaly",
+        "trigger_timing_anomaly",
+    };
+    const auto index = static_cast<std::size_t>(signal);
+    return index < ids.size() ? ids[index] : "unknown";
+}
 
 std::string_view rule_signal_description(RuleSignal signal) noexcept {
     switch (signal) {
@@ -40,6 +54,16 @@ std::string_view rule_signal_description(RuleSignal signal) noexcept {
             return "Movement frames exceeded the shared rate limit for the source IP.";
         case RuleSignal::movement_intent_queue_full:
             return "The bounded per-player movement intent queue is full.";
+        case RuleSignal::claimed_position_desync:
+            return "Reported position diverged from server state across multiple inputs.";
+        case RuleSignal::outside_world_bounds:
+            return "Reported position stayed outside the server world bounds.";
+        case RuleSignal::client_timestamp_anomaly:
+            return "Client time regressed or advanced far beyond elapsed server time.";
+        case RuleSignal::aim_precision_anomaly:
+            return "Shot angles stayed unusually close to a moving target center.";
+        case RuleSignal::trigger_timing_anomaly:
+            return "Shot reactions to moving targets were repeatedly early and consistent.";
     }
     return "Unknown rule signal.";
 }
@@ -95,6 +119,10 @@ RuleObservationResult RuleDetector::observe(
         signal_ticks.pop_front();
     }
     const std::size_t count = signal_ticks.size();
+    const bool corroborated = count >= config_.disconnect_threshold &&
+        std::ranges::any_of(player_history.ticks_by_signal, [&](const auto& rule) {
+            return rule.first != signal && rule.second.size() >= config_.review_threshold;
+        });
     const bool other_player_history_evicted = player_history.history_truncated;
     player_history.history_truncated = false;
 
@@ -107,7 +135,7 @@ RuleObservationResult RuleDetector::observe(
             tick,
             count,
             rule_signal_description(signal),
-            recommended_action(count, config_),
+            recommended_action(count, corroborated, config_),
             RecommendedAction::observe,
             other_player_history_evicted,
         },
