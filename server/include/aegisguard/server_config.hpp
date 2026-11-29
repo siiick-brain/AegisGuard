@@ -32,6 +32,8 @@ struct ServerConfig {
     std::string tls_private_key;
     std::string admin_ca_certificate;
     std::string token_file;
+    std::string evidence_log_path;
+    std::string evidence_checkpoint_path;
     unsigned snapshot_rate_hz{20};
     std::size_t maximum_outbound_frames{16};
     std::size_t demo_player_count{1};

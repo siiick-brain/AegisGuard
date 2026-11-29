@@ -13,6 +13,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <system_error>
 
@@ -37,6 +38,8 @@ struct NetworkServiceConfig {
     std::size_t maximum_outbound_frames{16};
     MovementAnomalyConfig movement_anomaly{};
     RuleDetectorConfig rule_detector{};
+    std::string evidence_log_path;
+    std::string evidence_checkpoint_path;
     std::function<void(std::error_code)> on_error;
     std::function<void(const RuleFinding&)> on_detection;
     std::function<void(std::string_view, const void*)> on_lifecycle;

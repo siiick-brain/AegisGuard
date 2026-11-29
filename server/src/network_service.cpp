@@ -5,10 +5,12 @@
 #include "aegisguard/ip_rate_limiter.hpp"
 #include "aegisguard/protocol.hpp"
 #include "../game/combat.h"
+#include "../game/evidence.h"
 #include "../net/replication.h"
 #include "../ratelimit/player_rate_limiter.h"
 
 #include <openssl/crypto.h>
+#include <openssl/rand.h>
 #include <openssl/ssl.h>
 
 #include <algorithm>
@@ -57,6 +59,21 @@ std::int32_t wire_position(double coordinate) {
 
 std::error_code service_error() {
     return std::make_error_code(std::errc::state_not_recoverable);
+}
+
+std::string opaque_evidence_session() {
+    std::array<unsigned char, 16> identifier{};
+    if (RAND_bytes(identifier.data(), static_cast<int>(identifier.size())) != 1) {
+        return {};
+    }
+    constexpr std::string_view hex = "0123456789abcdef";
+    std::string encoded;
+    encoded.reserve(identifier.size() * 2);
+    for (const auto byte : identifier) {
+        encoded.push_back(hex[byte >> 4]);
+        encoded.push_back(hex[byte & 0x0f]);
+    }
+    return encoded;
 }
 
 std::optional<RuleSignal> movement_rule_signal(MovementAnomaly anomaly) {
@@ -120,6 +137,7 @@ NetworkServiceConfig validate_config(
         config.maximum_queued_intents_per_player >
             kMaximumQueuedIntentsPerPlayer ||
         tick_interval <= SteadyClock::duration::zero() ||
+        config.evidence_log_path.empty() != config.evidence_checkpoint_path.empty() ||
         !config.on_error || !config.on_detection) {
         throw std::invalid_argument("network service configuration is invalid");
     }
@@ -174,6 +192,7 @@ public:
         void read_header();
         void read_payload();
         void begin_tls_shutdown();
+        bool observe_input(const InputDecodeResult& input, SteadyClock::time_point now);
         void send_pong(const std::uint8_t* timestamp);
         void send_reject(std::uint16_t reason);
         void enqueue_outbound(net::Frame frame);
@@ -193,6 +212,8 @@ public:
         bool reading_{};
         bool writing_{};
         std::optional<MovementAnomalyDetector> movement_detector_;
+        std::optional<InputTelemetry> input_telemetry_;
+        std::string evidence_session_;
         std::optional<std::uint64_t> player_id_;
         bool authenticated_{};
         bool hello_received_{};
@@ -230,6 +251,9 @@ public:
           tick_timer_(strand_),
           tick_interval_(std::chrono::duration_cast<SteadyClock::duration>(
               std::chrono::duration<double>(simulation.fixed_delta_seconds()))) {
+        if (!config_.evidence_log_path.empty()) {
+            evidence_.emplace(config_.evidence_log_path, config_.evidence_checkpoint_path);
+        }
         emit_lifecycle("TLS context acquired", tls_context_.get());
     }
 
@@ -499,15 +523,27 @@ private:
                queue->second.enqueue(movement, sequence, yaw);
     }
 
-    void report_rule_signal(std::uint64_t player_id, RuleSignal signal) {
+    bool report_rule_signal(std::uint64_t player_id, RuleSignal signal,
+                            std::string_view session, std::string_view detail = {}) {
         const auto result = detector_.observe(player_id, signal, simulation_.tick());
         if (result.error != RuleDetectorError::none) {
             config_.on_error(service_error());
-            return;
+            return false;
         }
-        if (config_.on_detection && result.finding) {
-            config_.on_detection(*result.finding);
+        if (result.finding) {
+            const auto& finding = *result.finding;
+            if (evidence_) {
+                const auto observations = "observations=" + std::to_string(finding.observations_in_window);
+                const auto measurements = detail.empty() ? observations : observations + " " + std::string(detail);
+                if (!evidence_->append({rule_signal_id(signal), finding.tick, session, measurements})) {
+                    config_.on_error(service_error());
+                    stop();
+                    return false;
+                }
+            }
+            config_.on_detection(finding);
         }
+        return true;
     }
 
     void remove_connection(const std::shared_ptr<Connection>& connection) {
@@ -532,6 +568,7 @@ private:
     Simulation& simulation_;
     Combat combat_;
     RuleDetector detector_;
+    std::optional<EvidenceFileWriter> evidence_;
     IpRateLimiter ip_rate_limiter_;
     net::PlayerRateLimiter player_rate_limiter_;
     asio::strand<asio::io_context::executor_type> strand_;
@@ -647,6 +684,40 @@ bool NetworkService::Impl::Connection::ready_for_snapshot() const noexcept {
 void NetworkService::Impl::Connection::send_snapshot(
     WorldSnapshot snapshot, std::uint64_t ack_sequence) {
     enqueue_outbound(net::encode_snapshot(snapshot, ++outbound_sequence_, ack_sequence));
+}
+
+bool NetworkService::Impl::Connection::observe_input(
+    const InputDecodeResult& input, SteadyClock::time_point now) {
+    const auto id = *player_id_;
+    const auto player = owner_->simulation_.player(id);
+    if (!player || !input_telemetry_) {
+        close();
+        return false;
+    }
+    const auto signal = input_telemetry_->observe(input, player->position,
+        owner_->simulation_.world_bounds(), now);
+    if (signal) {
+        const auto details = "reported_x=" + std::to_string(input.movement.reported_position_x) +
+            " reported_y=" + std::to_string(input.movement.reported_position_y) +
+            " client_time_ms=" + std::to_string(input.client_time_ms);
+        if (!owner_->report_rule_signal(id, *signal, evidence_session_, details)) {
+            return false;
+        }
+    }
+    const auto geometry = owner_->simulation_.aim_geometry(id, input.movement.aim_angle_radians);
+    const auto observations = input_telemetry_->observe_aim(geometry,
+        (input.buttons & kFireButton) != 0, now);
+    if (!observations.precision && !observations.trigger_timing) {
+        return true;
+    }
+    const auto details = "target=" + std::to_string(geometry.target_id) +
+        " signed_error=" + std::to_string(geometry.signed_error);
+    if (observations.precision && !owner_->report_rule_signal(id,
+            RuleSignal::aim_precision_anomaly, evidence_session_, details)) {
+        return false;
+    }
+    return !observations.trigger_timing || owner_->report_rule_signal(id,
+        RuleSignal::trigger_timing_anomaly, evidence_session_, details);
 }
 
 void NetworkService::Impl::Connection::send_hit(
@@ -771,6 +842,16 @@ void NetworkService::Impl::Connection::read_credential() {
                     self->owner_->config_.movement_anomaly,
                     player->position,
                     SteadyClock::now());
+                self->input_telemetry_.emplace(self->owner_->config_.movement_anomaly);
+                if (self->owner_->evidence_) {
+                    self->evidence_session_ = opaque_evidence_session();
+                    if (self->evidence_session_.empty()) {
+                        self->owner_->config_.on_error(service_error());
+                        self->close();
+                        self->owner_->stop();
+                        return;
+                    }
+                }
                 self->authenticated_ = true;
                 self->owner_->register_player(
                     self, validation.player_id, {});
@@ -858,6 +939,7 @@ void NetworkService::Impl::Connection::read_payload() {
 
                 const bool ping = self->current_header_.message_type == kPingMessageType;
                 std::optional<MoveFrame> movement;
+                std::optional<InputDecodeResult> input;
                 std::optional<FireFrame> fire;
                 ProtocolError decode_error = ProtocolError::none;
                 if (self->current_header_.message_type == kFireMessageType) {
@@ -870,6 +952,7 @@ void NetworkService::Impl::Connection::read_payload() {
                     const auto decoded = decode_input_frame(bytes);
                     decode_error = decoded.error;
                     if (decode_error == ProtocolError::none) {
+                        input = decoded;
                         movement = decoded.movement;
                         if ((decoded.buttons & kFireButton) != 0) {
                             fire = FireFrame{decoded.movement.sequence,
@@ -891,7 +974,7 @@ void NetworkService::Impl::Connection::read_payload() {
                     self->close();
                     if (out_of_range && player_id) {
                         self->owner_->report_rule_signal(
-                            *player_id, RuleSignal::movement_out_of_range);
+                            *player_id, RuleSignal::movement_out_of_range, self->evidence_session_);
                     }
                     return;
                 }
@@ -916,7 +999,7 @@ void NetworkService::Impl::Connection::read_payload() {
                     if (sequence_error == ProtocolError::replay_or_out_of_order &&
                         player_id) {
                         self->owner_->report_rule_signal(
-                            *player_id, RuleSignal::replayed_sequence);
+                            *player_id, RuleSignal::replayed_sequence, self->evidence_session_);
                     }
                     return;
                 }
@@ -927,7 +1010,7 @@ void NetworkService::Impl::Connection::read_payload() {
                     self->close();
                     if (player_id) {
                         self->owner_->report_rule_signal(
-                            *player_id, RuleSignal::ip_rate_exceeded);
+                            *player_id, RuleSignal::ip_rate_exceeded, self->evidence_session_);
                     }
                     return;
                 }
@@ -936,7 +1019,7 @@ void NetworkService::Impl::Connection::read_payload() {
                     self->close();
                     if (player_id) {
                         self->owner_->report_rule_signal(
-                            *player_id, RuleSignal::movement_rate_exceeded);
+                            *player_id, RuleSignal::movement_rate_exceeded, self->evidence_session_);
                     }
                     return;
                 }
@@ -952,13 +1035,18 @@ void NetworkService::Impl::Connection::read_payload() {
                         self->close();
                         return;
                     }
-                    self->owner_->report_rule_signal(
-                        *self->player_id_, RuleSignal::movement_rate_exceeded);
+                    if (!self->owner_->report_rule_signal(*self->player_id_,
+                            RuleSignal::movement_rate_exceeded, self->evidence_session_)) {
+                        return;
+                    }
                     self->send_reject(kPlayerRateRejectReason);
                     self->read_header();
                     return;
                 }
 
+                if (input && !self->observe_input(*input, now)) {
+                    return;
+                }
                 if (ping) {
                     self->send_pong(bytes.data() + kProtocolHeaderSize);
                 }
@@ -979,7 +1067,7 @@ void NetworkService::Impl::Connection::read_payload() {
                         self->close();
                         const auto signal = movement_rule_signal(anomaly);
                         if (signal && player_id) {
-                            self->owner_->report_rule_signal(*player_id, *signal);
+                            self->owner_->report_rule_signal(*player_id, *signal, self->evidence_session_);
                         } else {
                             self->owner_->config_.on_error(service_error());
                         }
@@ -995,7 +1083,7 @@ void NetworkService::Impl::Connection::read_payload() {
                         self->close();
                         if (player_id) {
                             self->owner_->report_rule_signal(
-                                *player_id, RuleSignal::movement_intent_queue_full);
+                                *player_id, RuleSignal::movement_intent_queue_full, self->evidence_session_);
                         }
                         return;
                     }

@@ -60,6 +60,19 @@ TEST(ServerConfigTest, DefaultsToLoopback) {
     EXPECT_EQ(config.demo_player_count, 1U);
 }
 
+TEST(ServerConfigTest, RequiresPairedEvidenceStoragePaths) {
+    const auto config = parse_server_config(R"({
+        "evidence_log_path": "fixture/evidence.log",
+        "evidence_checkpoint_path": "trusted/evidence.checkpoint"
+    })");
+    EXPECT_EQ(config.evidence_log_path, "fixture/evidence.log");
+    EXPECT_EQ(config.evidence_checkpoint_path, "trusted/evidence.checkpoint");
+    EXPECT_THROW(static_cast<void>(parse_server_config(
+        R"({"evidence_log_path":"fixture/evidence.log"})")), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(parse_server_config(
+        R"({"evidence_checkpoint_path":"trusted/evidence.checkpoint"})")), std::invalid_argument);
+}
+
 TEST(ServerConfigTest, ParsesPortAndProvisioningPaths) {
     const ServerConfig config = parse_server_config(R"({
         "bind_address": "127.0.0.1",
