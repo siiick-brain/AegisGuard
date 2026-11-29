@@ -28,3 +28,18 @@ python -m tools.cheatsim.smoke --port 9443 --ca C:/lab/ca.pem --token-file C:/la
 The output records TLS negotiation and whether the connection remained open
 after the frame. It does not measure detector accuracy or confirm an explicit
 protocol acknowledgement.
+
+## Legitimate bot traces
+
+Generate a multi-bot trace with seeded aim noise and modeled network conditions.
+
+```powershell
+python -m tools.cheatsim.workload --seed 10427 --ticks 120 --count 3 --latency-ms 100 --jitter-ms 25 --loss-percent 2
+```
+
+Each bot follows four waypoints at 60 ticks per second. Its aim follows the
+current heading after nine ticks with seeded noise. Each JSON line carries a
+run ID, bot ID, input fields and simulated timing in milliseconds. A dropped
+sample has a null delivery time. Delivery timestamps model the link without
+changing the input or sending packets. The run ID includes the seed and
+configuration. The same seed and arguments produce the same output.
