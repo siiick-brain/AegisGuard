@@ -56,6 +56,21 @@ TEST(ServerConfigTest, DefaultsToLoopback) {
     EXPECT_EQ(config.bind_address, "127.0.0.1");
     EXPECT_EQ(config.port, 8443U);
     EXPECT_EQ(config.maximum_connections, 128U);
+    EXPECT_EQ(config.snapshot_rate_hz, 20U);
+    EXPECT_EQ(config.demo_player_count, 1U);
+}
+
+TEST(ServerConfigTest, RequiresPairedEvidenceStoragePaths) {
+    const auto config = parse_server_config(R"({
+        "evidence_log_path": "fixture/evidence.log",
+        "evidence_checkpoint_path": "trusted/evidence.checkpoint"
+    })");
+    EXPECT_EQ(config.evidence_log_path, "fixture/evidence.log");
+    EXPECT_EQ(config.evidence_checkpoint_path, "trusted/evidence.checkpoint");
+    EXPECT_THROW(static_cast<void>(parse_server_config(
+        R"({"evidence_log_path":"fixture/evidence.log"})")), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(parse_server_config(
+        R"({"evidence_checkpoint_path":"trusted/evidence.checkpoint"})")), std::invalid_argument);
 }
 
 TEST(ServerConfigTest, ParsesPortAndProvisioningPaths) {
@@ -121,6 +136,36 @@ TEST(ServerConfigTest, ParsesQueueAndPerIpLimits) {
     EXPECT_DOUBLE_EQ(config.ip_rate_capacity, 90.0);
     EXPECT_DOUBLE_EQ(config.ip_rate_per_second, 45.0);
     EXPECT_EQ(config.maximum_tracked_ip_rates, 200U);
+}
+
+TEST(ServerConfigTest, ChecksSnapshotAndDemoProvisioningLimits) {
+    const auto config = parse_server_config(
+        R"({"snapshot_rate_hz": 30, "maximum_outbound_frames": 3, "demo_player_count": 2})");
+    EXPECT_EQ(config.snapshot_rate_hz, 30U);
+    EXPECT_EQ(config.maximum_outbound_frames, 3U);
+    EXPECT_EQ(config.demo_player_count, 2U);
+    for (const char* document : {
+             R"({"snapshot_rate_hz": 0})", R"({"maximum_outbound_frames": 0})",
+             R"({"demo_player_count": 17})", R"({"demo_player_count": 2, "maximum_sessions": 1})",
+             R"({"demo_player_count": 2, "demo_player_id": 18446744073709551615})"}) {
+        EXPECT_THROW(static_cast<void>(parse_server_config(document)), std::invalid_argument);
+    }
+}
+
+TEST(ServerConfigTest, ChecksIndependentPlayerRateLimits) {
+    const auto config = parse_server_config(R"({
+        "player_rate_limit": 25,
+        "player_rate_window_ms": 2000,
+        "maximum_tracked_player_rates": 10
+    })");
+    EXPECT_EQ(config.player_rate_limit, 25U);
+    EXPECT_EQ(config.player_rate_window, std::chrono::milliseconds{2000});
+    EXPECT_EQ(config.maximum_tracked_player_rates, 10U);
+    for (const char* document : {
+             R"({"player_rate_limit": 0})", R"({"player_rate_window_ms": 60001})",
+             R"({"maximum_tracked_player_rates": 0})"}) {
+        EXPECT_THROW(static_cast<void>(parse_server_config(document)), std::invalid_argument);
+    }
 }
 
 TEST(ServerConfigTest, RejectsInvalidDocumentAndPort) {

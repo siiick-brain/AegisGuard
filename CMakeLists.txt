@@ -47,8 +47,13 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/server/game/evidence.cpp")
     target_link_libraries(aegisguard_evidence_verify PRIVATE aegisguard_simulation)
 endif()
 
+add_executable(aegisguard_export_sim_constants server/game/export_sim_constants.cpp)
+target_include_directories(aegisguard_export_sim_constants PRIVATE server/include)
+
 if(BUILD_TESTING)
     add_subdirectory(tests)
+    add_test(NAME SimulationConstantsFixture
+        COMMAND aegisguard_export_sim_constants --check "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/sim_constants.json")
     target_sources(aegisguard_simulation_tests PRIVATE
         tests/net/replication_test.cpp
         tests/net/player_rate_limiter_test.cpp)
