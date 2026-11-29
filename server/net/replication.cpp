@@ -61,6 +61,20 @@ Frame encode_event(std::span<const std::uint8_t> payload, std::uint64_t sequence
     return frame;
 }
 
+Frame encode_hit(std::uint64_t attacker, std::uint64_t victim, std::uint16_t damage,
+                 Tick tick, std::uint64_t sequence) {
+    if (attacker == 0 || victim == 0 || damage == 0) {
+        throw std::invalid_argument("invalid hit event");
+    }
+    auto frame = header(kEventMessageType, 27, sequence);
+    append_unsigned(frame, 1, 1);
+    append_unsigned(frame, attacker, 8);
+    append_unsigned(frame, victim, 8);
+    append_unsigned(frame, damage, 2);
+    append_unsigned(frame, tick, 8);
+    return frame;
+}
+
 Frame encode_pong(std::span<const std::uint8_t, 8> timestamp, std::uint64_t sequence) {
     auto frame = header(kPongMessageType, timestamp.size(), sequence);
     frame.insert(frame.end(), timestamp.begin(), timestamp.end());

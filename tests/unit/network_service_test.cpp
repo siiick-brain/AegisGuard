@@ -730,10 +730,46 @@ TEST_F(NetworkServiceTest, AuthenticatedFireUsesServerValidatedHitAndHealth) {
     const auto frame = make_fire_frame(1, 0, simulation_tick());
     asio::write(client, asio::buffer(frame));
 
+    std::array<std::uint8_t, kProtocolHeaderSize + 27> event{};
+    asio::error_code read_error;
+    asio::read(client, asio::buffer(event), read_error);
+    ASSERT_FALSE(read_error) << read_error.message();
+    ASSERT_EQ(validate_wire_frame(event), ProtocolError::none);
+    EXPECT_EQ(decode_protocol_header(event).message_type, kEventMessageType);
+    const auto payload = std::span(event).subspan(kProtocolHeaderSize);
+    EXPECT_EQ(payload[0], 1);
+    EXPECT_EQ(payload[8], 7);
+    EXPECT_EQ(payload[16], 8);
+    EXPECT_EQ(payload[17], 0);
+    EXPECT_EQ(payload[18], 25);
+
     ASSERT_TRUE(wait_for_player_health(8, 75));
     EXPECT_EQ(player_state(7)->health, 100U);
     EXPECT_DOUBLE_EQ(player_state(8)->position.x, target_before->position.x);
     EXPECT_DOUBLE_EQ(player_state(8)->position.y, target_before->position.y);
+}
+
+TEST_F(NetworkServiceTest, SendsOutOfWindowFireRejectWithoutChangingHealth) {
+    asio::io_context client_io;
+    asio::ssl::context client_tls(asio::ssl::context::tls_client);
+    client_tls.set_verify_mode(asio::ssl::verify_none);
+    auto client = connect_client(client_io, client_tls);
+    authenticate(client, credential_);
+    const auto frame = make_fire_frame(1, 0, simulation_tick() + 1000);
+    asio::write(client, asio::buffer(frame));
+
+    std::array<std::uint8_t, kProtocolHeaderSize + 3> event{};
+    asio::error_code read_error;
+    asio::read(client, asio::buffer(event), read_error);
+    ASSERT_FALSE(read_error) << read_error.message();
+    ASSERT_EQ(validate_wire_frame(event), ProtocolError::none);
+    EXPECT_EQ(decode_protocol_header(event).message_type, kEventMessageType);
+    EXPECT_EQ(event[kProtocolHeaderSize], 7);
+    EXPECT_EQ(event[kProtocolHeaderSize + 1], 0);
+    EXPECT_EQ(event[kProtocolHeaderSize + 2], 2);
+    const auto target = player_state(8);
+    ASSERT_TRUE(target);
+    EXPECT_EQ(target->health, 100U);
 }
 
 TEST_F(NetworkServiceTest, RejectsForgedHealthAndHitClaimsWithoutChangingState) {

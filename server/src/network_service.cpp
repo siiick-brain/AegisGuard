@@ -4,6 +4,7 @@
 #include "aegisguard/intent_queue.hpp"
 #include "aegisguard/ip_rate_limiter.hpp"
 #include "aegisguard/protocol.hpp"
+#include "../game/combat.h"
 #include "../net/replication.h"
 #include "../ratelimit/player_rate_limiter.h"
 
@@ -34,6 +35,19 @@ using SteadyClock = std::chrono::steady_clock;
 constexpr std::size_t kCredentialSize = SessionCredential{}.size();
 constexpr int kGameSendBufferBytes = 4096;
 constexpr std::uint16_t kPlayerRateRejectReason = 1;
+constexpr std::uint16_t kFireOutOfWindowRejectReason = 2;
+constexpr std::uint16_t kFireRateRejectReason = 3;
+constexpr std::uint16_t kInvalidFireRejectReason = 4;
+
+std::uint16_t fire_reject_reason(FireRejection rejection) {
+    if (rejection == FireRejection::out_of_window) {
+        return kFireOutOfWindowRejectReason;
+    }
+    if (rejection == FireRejection::rate_limited) {
+        return kFireRateRejectReason;
+    }
+    return kInvalidFireRejectReason;
+}
 
 std::int32_t wire_position(double coordinate) {
     return static_cast<std::int32_t>(std::clamp(std::round(coordinate * 1000.0),
@@ -147,6 +161,8 @@ public:
         void close();
         [[nodiscard]] bool ready_for_snapshot() const noexcept;
         void send_snapshot(WorldSnapshot snapshot, std::uint64_t ack_sequence);
+        void send_hit(std::uint64_t attacker, std::uint64_t victim,
+                      std::uint16_t damage, Tick tick);
         [[nodiscard]] std::optional<std::uint64_t> player_id() const noexcept;
         [[nodiscard]] SessionError session_status(
             SteadyClock::time_point now) const;
@@ -201,6 +217,7 @@ public:
           tls_context_(configure_tls_context(std::move(tls_context))),
           sessions_(sessions),
           simulation_(simulation),
+          combat_(simulation_),
           detector_(config_.rule_detector),
           ip_rate_limiter_(
               config_.ip_rate_capacity,
@@ -449,6 +466,15 @@ private:
         }
     }
 
+    void publish_hit(std::uint64_t attacker, std::uint64_t victim, std::uint16_t damage) {
+        const std::vector recipients(connections_.begin(), connections_.end());
+        for (const auto& connection : recipients) {
+            if (connection->ready_for_snapshot()) {
+                connection->send_hit(attacker, victim, damage, simulation_.tick());
+            }
+        }
+    }
+
     void register_player(
         const std::shared_ptr<Connection>& connection,
         std::uint64_t player_id,
@@ -504,6 +530,7 @@ private:
     std::shared_ptr<asio::ssl::context> tls_context_;
     SessionStore& sessions_;
     Simulation& simulation_;
+    Combat combat_;
     RuleDetector detector_;
     IpRateLimiter ip_rate_limiter_;
     net::PlayerRateLimiter player_rate_limiter_;
@@ -620,6 +647,11 @@ bool NetworkService::Impl::Connection::ready_for_snapshot() const noexcept {
 void NetworkService::Impl::Connection::send_snapshot(
     WorldSnapshot snapshot, std::uint64_t ack_sequence) {
     enqueue_outbound(net::encode_snapshot(snapshot, ++outbound_sequence_, ack_sequence));
+}
+
+void NetworkService::Impl::Connection::send_hit(
+    std::uint64_t attacker, std::uint64_t victim, std::uint16_t damage, Tick tick) {
+    enqueue_outbound(net::encode_hit(attacker, victim, damage, tick, ++outbound_sequence_));
 }
 
 void NetworkService::Impl::Connection::send_pong(const std::uint8_t* timestamp) {
@@ -969,14 +1001,13 @@ void NetworkService::Impl::Connection::read_payload() {
                     }
                 }
                 if (fire) {
-                    const FireResult result = self->owner_->simulation_.fire(
-                        FireIntent{
-                            *self->player_id_,
-                            fire->aim_angle_radians,
-                            fire->tick_reference});
-                    if (result.error != SimulationError::none) {
-                        self->close();
-                        return;
+                    const auto result = self->owner_->combat_.fire(FireIntent{
+                        *self->player_id_, fire->aim_angle_radians, fire->tick_reference});
+                    if (result.rejection != FireRejection::none) {
+                        self->send_reject(fire_reject_reason(result.rejection));
+                    } else if (result.result.hit_player_id && result.result.applied_damage != 0) {
+                        self->owner_->publish_hit(*self->player_id_, *result.result.hit_player_id,
+                            static_cast<std::uint16_t>(result.result.applied_damage));
                     }
                 }
                 self->read_header();
