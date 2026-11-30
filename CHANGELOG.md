@@ -28,13 +28,13 @@ Changes to this project are recorded here.
 
 ### Fixed
 
-- A respawn outside deathmatch no longer reads as a teleport.
+- A respawn outside deathmatch no longer reads as a teleport or a desync.
 - The admin listener accepts TLS session resumption and sends no-store,
   nosniff, HSTS and same-origin resource headers.
 
 ### Known issues
 
-- 13 of 208 legitimate lab runs reached throttle, missing the 1 percent T2 limit.
+- Obvious teleport was flagged within 5 seconds in 6 of 10 lab runs, missing T1.
 - The aim precision and trigger timing rules did not catch the simulated aimbot.
 - The tagged signing run has not happened.
 

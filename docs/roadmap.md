@@ -18,14 +18,12 @@ not promise a release date.
 
 ## Planned
 
-- Reduce lab false positives. 13 of 208 legitimate runs reached throttle
-  because jittered input bursts trip `movement_intent_queue_full`,
-  `movement_rate_exceeded` and `claimed_position_desync`.
+- Catch small repeated teleports. The T1 jump of 0.83 units sits far below the
+  10 unit teleport threshold and was flagged in 6 of 10 runs.
 - Detect client-side aimbots. The precision rule needs near-zero error against
   the server's current target position and never fired in the evaluation.
 - Keep a player's last aim across reconnects so the first input after a
   reconnect is not judged against 0 radians.
-- Hold 60 Hz at 64 clients. The scale run overran 89 of 445 ticks.
 - Integrate with a specific game's player lifecycle and production network.
 - Define production credential issuance plus certificate provisioning and rotation.
 - Evaluate thresholds on representative, consented gameplay data.

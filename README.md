@@ -114,21 +114,20 @@ Malformed or protocol-breaking frames close the connection in every mode.
 ## Scenario output
 
 From `scripts/run-scenarios.ps1` on 2026-11-30, saved in
-[docs/demo-output.txt](docs/demo-output.txt). This run exited 1 because the
-obvious teleport was not flagged within its 6 second session.
+[docs/demo-output.txt](docs/demo-output.txt). The run exited 0.
 
 ```text
-PASS normal play: highest=observe rules=claimed_position_desync
-PASS speed obvious: after 590 ms highest=disconnect rules=claimed_position_desync,speed_exceeded,teleport_distance_exceeded
-FAIL teleport obvious: not flagged highest=none rules=none
-PASS aim_snap obvious: after 338 ms highest=throttle rules=aim_snap_exceeded,claimed_position_desync
-PASS flood obvious: after 166 ms highest=disconnect rules=aim_snap_exceeded,ip_rate_exceeded,movement_rate_exceeded
-PASS wall_clip obvious: after 55 ms highest=throttle rules=teleport_distance_exceeded
+PASS normal play: highest=none rules=none
+PASS speed obvious: after 580 ms highest=disconnect rules=claimed_position_desync,speed_exceeded,teleport_distance_exceeded
+PASS teleport obvious: after 1749 ms highest=disconnect rules=claimed_position_desync,speed_exceeded
+PASS aim_snap obvious: after 145 ms highest=disconnect rules=aim_snap_exceeded,speed_exceeded
+PASS flood obvious: after 179 ms highest=disconnect rules=ip_rate_exceeded,movement_rate_exceeded,speed_exceeded
+PASS wall_clip obvious: after 56 ms highest=throttle rules=teleport_distance_exceeded
 MISS aimbot obvious: not flagged highest=none rules=none
 MISS triggerbot obvious: not flagged highest=none rules=none
-PASS clock_jump obvious: after 12 ms highest=throttle rules=client_timestamp_anomaly
-PASS replay obvious: after 130 ms highest=disconnect rules=aim_snap_exceeded,replayed_sequence,speed_exceeded
-T1 cheats not flagged at review within 5 s: 1
+PASS clock_jump obvious: after 29 ms highest=throttle rules=client_timestamp_anomaly
+PASS replay obvious: after 154 ms highest=disconnect rules=aim_snap_exceeded,replayed_sequence,speed_exceeded
+T1 cheats not flagged at review within 5 s: 0
 ```
 
 ## Evaluation
@@ -140,14 +139,14 @@ accuracy. Details, method and every miss are in
 
 | Threshold | Result |
 |---|---|
-| T1 obvious speed, teleport, aim snap and flood flagged within 5 s | Met, 10 of 10 each |
-| T2 legitimate runs restricted | Missed, 13 of 208 (6.25 percent) against 1 percent |
-| T2 legitimate runs kicked | Met, 0 of 208 |
-| T3 subtle cheats | Teleport, aim snap, aimbot, triggerbot and clock jump missed in some runs |
+| T1 obvious speed, aim snap and flood flagged within 5 s | Met, 10 of 10 each |
+| T1 obvious teleport flagged within 5 s | Missed, 6 of 10 |
+| T2 legitimate runs restricted or kicked | Met, 0 of 208 after a fix. The first run restricted 13 |
+| T3 subtle cheats | Subtle teleport, aim snap, aimbot and triggerbot missed in every run |
 | T4 single weak signal reaching disconnect | Met, 0 runs |
-| T5 tick p99 at 16 clients | Met, 3.75 ms. 9.10 ms at 32 and 33.45 ms at 64 |
-| T6 headless round with three bots | Met, round ended after 69.8 s with matching scores |
-| T7 correction p95 at 100 ms each way | Met, 0.167 units at 0 and 2 percent loss |
+| T5 tick p99 | Met, 1.55 ms at 16 clients. 2.60 ms at 32 and 4.40 ms at 64 |
+| T6 headless round with three bots | Met, round ended after 65.6 s with matching scores |
+| T7 correction p95 at 100 ms each way | Met, 0.083 units at 0 percent and 0.167 at 2 percent loss |
 
 ![Detection rate per cheat and preset](docs/images/detection-rates.svg)
 
@@ -179,14 +178,14 @@ microbenchmark, not a game-server performance claim.
   user-restricted permissions.
 
 There is no production credential issuance or certificate rotation. Thresholds
-have not been calibrated on real gameplay and the T2 false-positive limit was
-missed in the lab. Do not expose the service to public traffic. A ZAP baseline
+have not been calibrated on real gameplay and the lab missed the T1 teleport
+threshold. Do not expose the service to public traffic. A ZAP baseline
 of the admin endpoint reported 0 FAIL after two fixes, recorded in
 [docs/security/zap-baseline.md](docs/security/zap-baseline.md).
 
 ## Testing
 
-On 2026-11-30 CTest passed 190 of 190 entries, including the Python suite of
+On 2026-11-30 CTest passed 192 of 192 entries, including the Python suite of
 32 tests. The simulator and evaluator suite passed 18 tests. The Godot client
 passed 5 GUT tests with 74 asserts plus the keyword, structure and export
 checks in `scripts/test-client.ps1`. Coverage was last measured before the
@@ -219,7 +218,7 @@ For fuzz and sanitizer status see the
 
 ### Planned
 
-- Fix the T2 miss: bursts from jittered clients trip the queue and rate rules.
+- Catch small repeated teleports. A 0.83 unit jump is caught in 6 of 10 runs.
 - Detect client-side aimbots, which the precision rule cannot see today.
 - Integrate with a specific game's player lifecycle and production network.
 - Define production credential issuance plus certificate provisioning and rotation.
