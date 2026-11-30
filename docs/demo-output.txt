@@ -1,0 +1,22 @@
+Recorded 2026-11-30 from scripts/run-scenarios.ps1 at 42eded9. Exit code 1.
+
+Running six existing server-authority scenarios.
+1/6 Test #101: NetworkServiceTest.ForgedPositionRejected ...........................   Passed    0.09 sec
+2/6 Test #102: NetworkServiceTest.SpeedCheatRejected ...............................   Passed    0.08 sec
+3/6 Test #103: NetworkServiceTest.TeleportCheatRejected ............................   Passed    0.07 sec
+4/6 Test #104: NetworkServiceTest.AimSnapCheatRejected .............................   Passed    0.05 sec
+5/6 Test #167: SimulationTest.FireDamagesTheNearestServerOwnedTarget ...............   Passed    0.02 sec
+6/6 Test #173: SimulationTest.RespawnsEliminatedPlayerAtItsServerOwnedSpawnPoint ...   Passed    0.02 sec
+100% tests passed out of 6
+Running normal play and each obvious cheat against a live loopback server.
+PASS normal play: highest=observe rules=claimed_position_desync
+PASS speed obvious: after 590 ms highest=disconnect rules=claimed_position_desync,speed_exceeded,teleport_distance_exceeded
+FAIL teleport obvious: not flagged highest=none rules=none
+PASS aim_snap obvious: after 338 ms highest=throttle rules=aim_snap_exceeded,claimed_position_desync
+PASS flood obvious: after 166 ms highest=disconnect rules=aim_snap_exceeded,ip_rate_exceeded,movement_rate_exceeded
+PASS wall_clip obvious: after 55 ms highest=throttle rules=teleport_distance_exceeded
+MISS aimbot obvious: not flagged highest=none rules=none
+MISS triggerbot obvious: not flagged highest=none rules=none
+PASS clock_jump obvious: after 12 ms highest=throttle rules=client_timestamp_anomaly
+PASS replay obvious: after 130 ms highest=disconnect rules=aim_snap_exceeded,replayed_sequence,speed_exceeded
+T1 cheats not flagged at review within 5 s: 1

@@ -20,3 +20,14 @@ Write-Output "Running six existing server-authority scenarios."
 if ($LASTEXITCODE -ne 0) {
     throw "Scenario tests failed with exit code $LASTEXITCODE."
 }
+
+Write-Output "Running normal play and each obvious cheat against a live loopback server."
+Push-Location $repositoryRoot
+try {
+    & python -m tools.scenarios --build-dir $buildPath
+    if ($LASTEXITCODE -ne 0) {
+        throw "An obvious T1 cheat was not flagged within 5 seconds."
+    }
+} finally {
+    Pop-Location
+}
