@@ -1,0 +1,53 @@
+[gd_scene format=3]
+
+[node name="HUD" type="CanvasLayer"]
+
+[node name="Status" type="Label" parent="."]
+offset_left = 20
+offset_top = 16
+offset_right = 550
+offset_bottom = 70
+
+[node name="Players" type="Label" parent="."]
+offset_left = 20
+offset_top = 84
+offset_right = 320
+offset_bottom = 480
+
+[node name="Debug" type="Label" parent="."]
+offset_left = 20
+offset_top = 490
+offset_right = 380
+offset_bottom = 615
+
+[node name="Combat" type="Label" parent="."]
+offset_left = 670
+offset_top = 16
+offset_right = 950
+offset_bottom = 73
+
+[node name="Feed" type="Label" parent="."]
+offset_left = 670
+offset_top = 88
+offset_right = 950
+offset_bottom = 240
+
+[node name="Ranking" type="Label" parent="."]
+offset_left = 330
+offset_top = 130
+offset_right = 665
+offset_bottom = 360
+
+[node name="Crosshair" type="Label" parent="."]
+anchor_left = 0.5
+anchor_right = 0.5
+anchor_top = 0.5
+anchor_bottom = 0.5
+offset_left = -16.0
+offset_right = 16.0
+offset_top = -18.0
+offset_bottom = 18.0
+horizontal_alignment = 1
+vertical_alignment = 1
+theme_override_font_sizes/font_size = 25
+text = "+"
