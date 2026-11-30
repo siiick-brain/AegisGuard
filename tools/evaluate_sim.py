@@ -236,7 +236,7 @@ def run_cohort(binary: Path, cohort: str, plans: list[dict[str, Any]], scale: bo
             "evidence_records": lab.evidence_records(), "detection_lines": len(detections)}
 
 
-def run_godot(godot: Path, lab: Lab, port: int, mode: str, timeout: float) -> tuple[int | None, list[str]]:
+def client_config(lab: Lab, port: int) -> Path:
     config = lab.directory / "client.cfg"
     settings = [
         "[server]", 'host="127.0.0.1"', 'tls_hostname="localhost"', f"port={port}",
@@ -244,6 +244,11 @@ def run_godot(godot: Path, lab: Lab, port: int, mode: str, timeout: float) -> tu
         f'token_file="{lab.token_file(0).as_posix()}"',
     ]
     config.write_text("\n".join(settings) + "\n", encoding="utf-8")
+    return config
+
+
+def run_godot(godot: Path, lab: Lab, port: int, mode: str, timeout: float) -> tuple[int | None, list[str]]:
+    config = client_config(lab, port)
     command = [str(godot), "--headless", "--path", str(ROOT / "client"), "--", mode, "--config", str(config)]
     try:
         done = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
