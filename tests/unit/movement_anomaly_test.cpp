@@ -233,6 +233,39 @@ TEST(InputTelemetryTest, ReportsSustainedDesyncAndForgivesAnIsolatedCorrection) 
               RuleSignal::claimed_position_desync);
 }
 
+TEST(InputTelemetryTest, RespawnForgivesClaimsSentBeforeTheClientSawIt) {
+    InputTelemetry detector({});
+    const auto now = Clock::time_point{};
+    const Vec2 world{100.0, 100.0};
+    const Vec2 spawn{80.0, 80.0};
+    InputDecodeResult frame;
+    frame.movement = sample(10.0, 10.0);
+    detector.expect_spawn();
+    for (int i = 0; i < 9; ++i) {
+        EXPECT_FALSE(detector.observe(frame, spawn, world, now + std::chrono::milliseconds(17 * i)));
+    }
+    frame.movement = sample(80.0, 80.0);
+    EXPECT_FALSE(detector.observe(frame, spawn, world, now + std::chrono::milliseconds(170)));
+    frame.movement = sample(10.0, 10.0);
+    EXPECT_FALSE(detector.observe(frame, spawn, world, now + std::chrono::milliseconds(187)));
+    EXPECT_FALSE(detector.observe(frame, spawn, world, now + std::chrono::milliseconds(204)));
+    EXPECT_EQ(detector.observe(frame, spawn, world, now + std::chrono::milliseconds(221)),
+              RuleSignal::claimed_position_desync);
+}
+
+TEST(InputTelemetryTest, ExpiredRespawnGraceStillReportsDesync) {
+    InputTelemetry detector({});
+    const auto now = Clock::time_point{};
+    InputDecodeResult frame;
+    frame.movement = sample(10.0, 10.0);
+    detector.expect_spawn();
+    detector.expire_spawn();
+    EXPECT_FALSE(detector.observe(frame, {80.0, 80.0}, {100.0, 100.0}, now));
+    EXPECT_FALSE(detector.observe(frame, {80.0, 80.0}, {100.0, 100.0}, now + std::chrono::milliseconds(17)));
+    EXPECT_EQ(detector.observe(frame, {80.0, 80.0}, {100.0, 100.0}, now + std::chrono::milliseconds(34)),
+              RuleSignal::claimed_position_desync);
+}
+
 TEST(InputTelemetryTest, ReportsRepeatedOutOfBoundsClaimsButToleratesEdgeRounding) {
     InputTelemetry detector({});
     const auto now = Clock::time_point{};

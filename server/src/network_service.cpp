@@ -859,6 +859,9 @@ void NetworkService::Impl::Connection::expect_match_spawn() {
     const auto player = owner_->simulation_.player(*player_id_);
     if (movement_detector_ && player) {
         movement_detector_->expect_spawn(player->position);
+        if (input_telemetry_) {
+            input_telemetry_->expect_spawn();
+        }
         match_spawn_tick_ = owner_->simulation_.tick();
     }
 }
@@ -1225,6 +1228,9 @@ void NetworkService::Impl::Connection::read_payload() {
                         static_cast<double>(self->owner_->simulation_.tick() - *self->match_spawn_tick_) *
                             self->owner_->simulation_.fixed_delta_seconds() > 0.5) {
                         self->movement_detector_->expire_spawn();
+                        if (self->input_telemetry_) {
+                            self->input_telemetry_->expire_spawn();
+                        }
                         self->match_spawn_tick_.reset();
                     }
                     const MovementAnomaly anomaly =

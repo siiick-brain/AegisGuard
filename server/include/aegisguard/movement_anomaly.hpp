@@ -60,6 +60,10 @@ public:
     using Clock = MovementAnomalyDetector::Clock;
 
     explicit InputTelemetry(MovementAnomalyConfig config);
+    // Claims already in flight when the server respawns a player still name
+    // the old position, so they do not count toward desync.
+    void expect_spawn() noexcept { spawn_pending_ = true; desync_samples_ = 0; }
+    void expire_spawn() noexcept { spawn_pending_ = false; }
     [[nodiscard]] std::optional<RuleSignal> observe(
         const InputDecodeResult& input, Vec2 authoritative_position, Vec2 world_bounds,
         Clock::time_point now) noexcept;
@@ -82,6 +86,7 @@ private:
     unsigned outside_samples_{};
     unsigned desync_samples_{};
     bool have_received_{};
+    bool spawn_pending_{};
 };
 
 void validate_movement_anomaly_config(const MovementAnomalyConfig& config);

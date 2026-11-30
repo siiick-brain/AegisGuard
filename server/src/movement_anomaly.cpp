@@ -134,7 +134,12 @@ std::optional<RuleSignal> InputTelemetry::observe(
         return false;
     };
     const bool wall_signal = sustained(outside_samples_, outside);
-    const bool desync_signal = sustained(desync_samples_, !outside && drift > tolerance);
+    bool drifted = !outside && drift > tolerance;
+    if (spawn_pending_) {
+        spawn_pending_ = drifted;
+        drifted = false;
+    }
+    const bool desync_signal = sustained(desync_samples_, drifted);
 
     const auto stamp = input.client_time_ms;
     bool timestamp_signal = false;
