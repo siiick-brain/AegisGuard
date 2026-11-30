@@ -1,6 +1,7 @@
 #include "replication.h"
 
 #include "aegisguard/protocol.hpp"
+#include "aegisguard/simulation.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -59,6 +60,41 @@ Frame encode_event(std::span<const std::uint8_t> payload, std::uint64_t sequence
         throw std::invalid_argument("invalid event payload");
     }
     return frame;
+}
+
+Frame kill_payload(std::uint64_t killer, std::uint64_t victim, Tick tick) {
+    Frame payload{2};
+    append_unsigned(payload, killer, 8);
+    append_unsigned(payload, victim, 8);
+    append_unsigned(payload, tick, 8);
+    return payload;
+}
+
+Frame life_payload(LifeEvent kind, std::uint64_t player, Tick tick) {
+    Frame payload{static_cast<std::uint8_t>(kind)};
+    append_unsigned(payload, player, 8);
+    append_unsigned(payload, tick, 8);
+    return payload;
+}
+
+Frame round_start_payload(Tick tick) {
+    Frame payload{5};
+    append_unsigned(payload, tick, 8);
+    return payload;
+}
+
+Frame round_end_payload(Tick tick, std::span<const MatchScore> ranking) {
+    if (ranking.size() > kMaximumSnapshotPlayers) {
+        throw std::invalid_argument("round ranking exceeds the wire limit");
+    }
+    Frame payload{6};
+    append_unsigned(payload, tick, 8);
+    append_unsigned(payload, ranking.size(), 1);
+    for (const auto& [id, kills] : ranking) {
+        append_unsigned(payload, id, 8);
+        append_unsigned(payload, kills, 2);
+    }
+    return payload;
 }
 
 Frame encode_hit(std::uint64_t attacker, std::uint64_t victim, std::uint16_t damage,

@@ -58,6 +58,24 @@ TEST(ServerConfigTest, DefaultsToLoopback) {
     EXPECT_EQ(config.maximum_connections, 128U);
     EXPECT_EQ(config.snapshot_rate_hz, 20U);
     EXPECT_EQ(config.demo_player_count, 1U);
+    EXPECT_FALSE(config.simulation.deathmatch);
+}
+
+TEST(ServerConfigTest, DeathmatchRequiresBooleanAndTwoToEightDemoPlayers) {
+    EXPECT_TRUE(parse_server_config(R"({"deathmatch":true,"demo_player_count":2})")
+                    .simulation.deathmatch);
+    EXPECT_TRUE(parse_server_config(R"({"deathmatch":true,"demo_player_count":8})")
+                    .simulation.deathmatch);
+    EXPECT_FALSE(parse_server_config(R"({"deathmatch":false,"demo_player_count":9})")
+                     .simulation.deathmatch);
+    EXPECT_THROW(static_cast<void>(parse_server_config(R"({"deathmatch":true})")),
+                 std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(parse_server_config(R"({"deathmatch":true,"demo_player_count":9})")),
+                 std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(parse_server_config(R"({"deathmatch":"true","demo_player_count":2})")),
+                 std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(parse_server_config(R"({"deathmatch":1,"demo_player_count":2})")),
+                 std::invalid_argument);
 }
 
 TEST(ServerConfigTest, RequiresPairedEvidenceStoragePaths) {

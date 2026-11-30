@@ -35,6 +35,27 @@ TEST(MovementAnomalyTest, TeleportCheatRejected) {
               MovementAnomaly::teleport);
 }
 
+TEST(MovementAnomalyTest, DeathmatchSpawnRebasesOnlyTheServerAuthoredPositionOnce) {
+    const auto start = Clock::time_point{};
+    MovementAnomalyDetector detector({}, Vec2{0.0, 0.0}, start);
+    detector.expect_spawn({20.0, 0.0});
+    EXPECT_EQ(detector.observe(sample(40.0, 0.0), start), MovementAnomaly::teleport);
+    EXPECT_EQ(detector.observe(sample(20.0, 0.0), start), MovementAnomaly::none);
+    EXPECT_EQ(detector.observe(sample(0.0, 0.0), start), MovementAnomaly::teleport);
+
+    detector.expect_spawn({0.0, 0.0});
+    detector.expire_spawn();
+    EXPECT_EQ(detector.observe(sample(0.0, 0.0), start), MovementAnomaly::teleport);
+}
+
+TEST(MovementAnomalyTest, DeathmatchSpawnPreservesAimValidation) {
+    const auto start = Clock::time_point{};
+    MovementAnomalyDetector detector({}, Vec2{0.0, 0.0}, start);
+    detector.expect_spawn({20.0, 0.0});
+    EXPECT_EQ(detector.observe(sample(20.0, 0.0, std::numbers::pi), start),
+              MovementAnomaly::aim_snap);
+}
+
 TEST(MovementAnomalyTest, AimSnapCheatRejected) {
     const auto start = Clock::time_point{};
     MovementAnomalyDetector detector({}, Vec2{0.0, 0.0}, start);

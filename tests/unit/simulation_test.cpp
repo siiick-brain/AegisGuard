@@ -310,6 +310,16 @@ TEST_F(DeathmatchTest, StartsOnlyWhenTwoPlayersHaveJoined) {
     EXPECT_EQ(simulation.player(5)->health, kInitialPlayerHealth);
 }
 
+TEST_F(DeathmatchTest, LateJoinCannotBeHitByAFrameFromBeforeJoining) {
+    join_two();
+    const auto previous_tick = simulation.tick();
+    simulation.set_match_connected(9, true);
+    advance(1);
+    EXPECT_FALSE(simulation.fire({5, 0, previous_tick}).hit_player_id);
+    EXPECT_EQ(simulation.player(9)->health, kInitialPlayerHealth);
+    EXPECT_TRUE(simulation.fire({5, 0, simulation.tick()}).killed);
+}
+
 TEST_F(DeathmatchTest, ScoresEliminationsAndRankTiesByPlayerId) {
     join_two();
     EXPECT_EQ(simulation.match_ranking(),

@@ -412,7 +412,7 @@ AimGeometry Simulation::aim_geometry(std::uint64_t player_id, double yaw) const 
 void Simulation::record_snapshot() {
     Snapshot snapshot{tick_, {}};
     for (const auto& [player_id, state] : players_) {
-        if (state.health > 0) {
+        if (state.health > 0 && (!config_.deathmatch || match_connected_.contains(player_id))) {
             snapshot.living_players.emplace(player_id, state.position);
         }
     }

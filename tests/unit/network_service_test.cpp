@@ -1,6 +1,7 @@
 #include "aegisguard/network_service.hpp"
 
 #include "aegisguard/protocol.hpp"
+#include "server/net/replication.h"
 
 #include <gtest/gtest.h>
 
@@ -402,6 +403,154 @@ protected:
         config.player_rate_window = 30s;
     }
 };
+
+class NetworkServiceDeathmatchTest : public NetworkServiceTest {
+protected:
+    void SetUp() override {
+        SimulationConfig config;
+        config.deathmatch = true;
+        config.weapon_damage = kInitialPlayerHealth;
+        simulation_ = Simulation(config);
+        NetworkServiceTest::SetUp();
+    }
+
+    void customize_network_config(NetworkServiceConfig& config) override {
+        config.maximum_connections = 2;
+        config.frame_timeout = 3s;
+        config.movement_rate_capacity = 16.0;
+    }
+
+    void authenticate_second(asio::ssl::stream<asio::ip::tcp::socket>& client) {
+        const auto issued = sessions_.issue(8, 60000ms, SessionStore::Clock::now());
+        ASSERT_EQ(issued.error, SessionError::none);
+        authenticate(client, issued.credential);
+    }
+
+    static std::vector<std::uint8_t> read_event(asio::ssl::stream<asio::ip::tcp::socket>& client) {
+        std::array<std::uint8_t, kProtocolHeaderSize> bytes{};
+        asio::read(client, asio::buffer(bytes));
+        const auto header = decode_protocol_header(bytes);
+        if (header.error != ProtocolError::none || header.message_type != kEventMessageType) {
+            throw std::runtime_error("expected a match event");
+        }
+        std::vector<std::uint8_t> packet(bytes.begin(), bytes.end());
+        packet.resize(bytes.size() + header.payload_size);
+        asio::read(client, asio::buffer(packet.data() + bytes.size(), header.payload_size));
+        if (validate_wire_frame(packet) != ProtocolError::none) {
+            throw std::runtime_error("invalid match event");
+        }
+        return {packet.begin() + static_cast<std::ptrdiff_t>(bytes.size()), packet.end()};
+    }
+
+    std::vector<MatchScore> ranking() {
+        auto promise = std::make_shared<std::promise<std::vector<MatchScore>>>();
+        auto result = promise->get_future();
+        asio::post(*server_io_, [this, promise] {
+            promise->set_value(simulation_.match_ranking());
+        });
+        if (result.wait_for(1s) != std::future_status::ready) {
+            throw std::runtime_error("round ranking query timed out");
+        }
+        return result.get();
+    }
+};
+
+class NetworkServiceDeathmatchEnforcementTest : public NetworkServiceDeathmatchTest {
+protected:
+    void customize_network_config(NetworkServiceConfig& config) override {
+        NetworkServiceDeathmatchTest::customize_network_config(config);
+        config.player_rate_limit = 1;
+        config.player_rate_window = 10s;
+        config.rule_detector.review_threshold = 1;
+        config.rule_detector.throttle_threshold = 2;
+        config.rule_detector.disconnect_threshold = 3;
+    }
+};
+
+TEST_F(NetworkServiceDeathmatchTest, PublishesRoundStartAndServerOwnedKillAndDeath) {
+    asio::ssl::context client_tls(asio::ssl::context::tls_client);
+    asio::io_context attacker_io, victim_io;
+    auto attacker = connect_client(attacker_io, client_tls);
+    authenticate(attacker, credential_);
+    EXPECT_TRUE(ranking().empty());
+    auto victim = connect_client(victim_io, client_tls);
+    authenticate_second(victim);
+    const auto started = read_event(attacker);
+    ASSERT_EQ(started.front(), 5U);
+    EXPECT_EQ(read_event(victim), started);
+
+    const auto shot = make_fire_frame(1, 0, simulation_tick());
+    asio::write(attacker, asio::buffer(shot));
+    const auto hit = read_event(attacker);
+    ASSERT_EQ(hit.front(), 1U);
+    EXPECT_EQ(hit[18], kInitialPlayerHealth);
+    EXPECT_EQ(read_event(victim), hit);
+    const auto kill = read_event(attacker);
+    ASSERT_EQ(kill.front(), 2U);
+    EXPECT_EQ(kill[8], 7U);
+    EXPECT_EQ(kill[16], 8U);
+    EXPECT_EQ(read_event(victim), kill);
+    const auto death = read_event(attacker);
+    ASSERT_EQ(death.front(), 3U);
+    EXPECT_EQ(death[8], 8U);
+    EXPECT_EQ(read_event(victim), death);
+    EXPECT_EQ(ranking(), (std::vector<MatchScore>{{7, 1}, {8, 0}}));
+}
+
+TEST_F(NetworkServiceDeathmatchTest, RejectsForgedScoreWithoutChangingTheRanking) {
+    asio::ssl::context client_tls(asio::ssl::context::tls_client);
+    asio::io_context first_io, second_io;
+    auto first = connect_client(first_io, client_tls);
+    auto second = connect_client(second_io, client_tls);
+    authenticate(first, credential_);
+    authenticate_second(second);
+    ASSERT_EQ(read_event(first).front(), 5U);
+    ASSERT_EQ(read_event(second).front(), 5U);
+    const std::array claimed_ranking{MatchScore{7, 10}, MatchScore{8, 0}};
+    const auto frame = net::encode_event(
+        net::round_end_payload(simulation_tick(), claimed_ranking), 1);
+    asio::write(first, asio::buffer(frame));
+
+    EXPECT_TRUE(wait_for_close(first, first_io));
+    EXPECT_EQ(ranking(), (std::vector<MatchScore>{{7, 0}, {8, 0}}));
+}
+
+TEST_F(NetworkServiceDeathmatchEnforcementTest, SendsRestrictionAndCorroboratedKickNotices) {
+    asio::ssl::context client_tls(asio::ssl::context::tls_client);
+    asio::io_context first_io, second_io;
+    auto first = connect_client(first_io, client_tls);
+    auto second = connect_client(second_io, client_tls);
+    authenticate(first, credential_);
+    authenticate_second(second);
+    ASSERT_EQ(read_event(first).front(), 5U);
+    ASSERT_EQ(read_event(second).front(), 5U);
+    const auto input = make_frame(1, 0, 0);
+    asio::write(first, asio::buffer(input));
+    asio::write(first, asio::buffer(input));
+    ASSERT_TRUE(wait_for_close(first, first_io));
+    ASSERT_TRUE(wait_for_detection_count(1));
+
+    asio::io_context reconnected_io;
+    auto reconnected = connect_client(reconnected_io, client_tls);
+    authenticate(reconnected, credential_);
+    ASSERT_EQ(read_event(reconnected).front(), 5U);
+    asio::write(reconnected, asio::buffer(input));
+    EXPECT_EQ(read_event(reconnected), (std::vector<std::uint8_t>{7, 0, 1}));
+    const auto second_input = make_frame(2, 0, 0);
+    asio::write(reconnected, asio::buffer(second_input));
+    const auto reason = static_cast<std::uint8_t>(RuleSignal::movement_rate_exceeded) + 1U;
+    EXPECT_EQ(read_event(reconnected),
+              (std::vector<std::uint8_t>{8, 1, 0, static_cast<std::uint8_t>(reason)}));
+    EXPECT_EQ(read_event(reconnected), (std::vector<std::uint8_t>{7, 0, 1}));
+    const auto third_input = make_frame(3, 0, 0);
+    const auto following_input = make_frame(4, 1000, 0);
+    const std::array pending{asio::buffer(third_input), asio::buffer(following_input)};
+    asio::write(reconnected, pending);
+    EXPECT_EQ(read_event(reconnected),
+              (std::vector<std::uint8_t>{8, 2, 0, static_cast<std::uint8_t>(reason)}));
+    EXPECT_TRUE(wait_for_close(reconnected, reconnected_io));
+    EXPECT_EQ(detection_findings().size(), 4U);
+}
 
 TEST(NetworkServiceConfigTest, RequiresDetectionHandlerToAvoidDroppingFindings) {
     for (int attempt = 0; attempt < 8; ++attempt) {

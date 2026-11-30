@@ -199,6 +199,12 @@ private:
         if (input_[position_] == '"') {
             return {parse_string(), true};
         }
+        for (const std::string_view boolean : {"true", "false"}) {
+            if (input_.substr(position_).starts_with(boolean)) {
+                position_ += boolean.size();
+                return {std::string(boolean), false};
+            }
+        }
 
         const std::size_t start = position_;
         if (consume('-') && position_ >= input_.size()) {
@@ -404,6 +410,11 @@ ServerConfig parse_server_config(std::string_view json) {
         take_number(fields, "max_speed", config.simulation.max_speed);
     config.simulation.fixed_delta_seconds = take_number(
         fields, "fixed_delta_seconds", config.simulation.fixed_delta_seconds);
+    const auto deathmatch = take_value(fields, "deathmatch", {"false", false});
+    if (deathmatch.is_string || (deathmatch.text != "true" && deathmatch.text != "false")) {
+        throw std::invalid_argument("deathmatch must be a JSON boolean");
+    }
+    config.simulation.deathmatch = deathmatch.text == "true";
     config.maximum_connections = bounded_size(
         take_unsigned(fields, "maximum_connections", config.maximum_connections),
         "maximum_connections");
@@ -479,6 +490,8 @@ ServerConfig parse_server_config(std::string_view json) {
         config.maximum_sessions == 0 || config.demo_player_id == 0 ||
         config.maximum_outbound_frames == 0 || config.maximum_outbound_frames > 1024 ||
         config.demo_player_count == 0 || config.demo_player_count > 16 ||
+        (config.simulation.deathmatch &&
+         (config.demo_player_count < 2 || config.demo_player_count > 8)) ||
         config.demo_player_count > config.maximum_sessions ||
         config.demo_player_count > config.maximum_connections ||
         config.demo_player_count - 1 >

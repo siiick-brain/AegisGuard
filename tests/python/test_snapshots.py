@@ -259,3 +259,59 @@ def test_live_snapshot_stream_and_slow_peer_metric(tmp_path: Path) -> None:
     assert rejected.returncode != 0
     assert not rollback_token.exists()
     assert blocked_token.is_symlink()
+
+
+def test_deathmatch_provisions_distinct_server_owned_spawns(tmp_path: Path) -> None:
+    build = Path(os.environ["AEGISGUARD_BUILD_DIR"])
+    binary = build / "server" / ("aegisguard_server.exe" if os.name == "nt" else "aegisguard_server")
+    ca, cert, key, *_ = make_test_certificates(tmp_path)
+    port, admin_port = available_port(), available_port()
+    while admin_port == port:
+        admin_port = available_port()
+    first_token = tmp_path / "player.token"
+    second_token = tmp_path / "player.token.8"
+    config = tmp_path / "deathmatch.json"
+    config.write_text(json.dumps({
+        "port": port,
+        "admin_port": admin_port,
+        "tls_certificate": str(cert),
+        "tls_private_key": str(key),
+        "admin_ca_certificate": str(ca),
+        "token_file": str(first_token),
+        "demo_player_count": 2,
+        "deathmatch": True,
+        "frame_timeout_ms": 3000,
+    }), encoding="utf-8")
+
+    with subprocess.Popen([str(binary), "--config", str(config)],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as server:
+        try:
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                assert server.poll() is None
+                try:
+                    if https_get(admin_port, ca, "/healthz", timeout=0.25)[0] == 200:
+                        break
+                except OSError:
+                    time.sleep(0.02)
+            else:
+                raise AssertionError("local deathmatch server did not start")
+
+            context = ssl.create_default_context(cafile=str(ca))
+            context.minimum_version = ssl.TLSVersion.TLSv1_3
+            with connect(context, port) as first, connect(context, port) as second:
+                authenticate(first, first_token)
+                authenticate(second, second_token)
+                deadline = time.monotonic() + PORTABLE_TIMEOUT
+                while True:
+                    kind, payload = read_frame(first, deadline)
+                    if kind == 5 and payload[0] == 5:
+                        break
+                _, players = read_snapshot(first, deadline)
+                assert set(players) == {7, 8}
+                assert players[7] != players[8]
+                assert all(0 < value < 100_000 for position in players.values() for value in position)
+        finally:
+            if server.poll() is None:
+                server.terminate()
+                server.wait(timeout=5)

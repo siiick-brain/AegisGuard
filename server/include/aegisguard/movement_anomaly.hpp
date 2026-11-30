@@ -37,6 +37,8 @@ public:
         Vec2 initial_position,
         Clock::time_point now);
 
+    void expect_spawn(Vec2 position) noexcept;
+    void expire_spawn() noexcept;
     [[nodiscard]] MovementAnomaly observe(
         const MoveFrame& frame, Clock::time_point now) noexcept;
 
@@ -45,6 +47,7 @@ private:
     Vec2 previous_position_;
     double previous_aim_angle_{};
     Clock::time_point previous_time_;
+    std::optional<Vec2> expected_spawn_;
 };
 
 struct AimObservations {
