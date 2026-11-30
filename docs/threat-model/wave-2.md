@@ -24,12 +24,22 @@ remain separate from the normal client.
 | Replay rejection | `NetworkServiceTest.ClosesConnectionsWhenASequenceIsReplayed` |
 | TLS version floor | `NetworkServiceTest.RejectsTlsTwelveClients` |
 | Shared snapshot and input layouts | `ProtocolVectorsTest.SharedFramesMatchExpectedDecodeResults` |
+| Future fire reference rejected with health unchanged | `NetworkServiceTest.SendsOutOfWindowFireRejectWithoutChangingHealth` |
+| Fire cooldown and player isolation | `CombatTest.MissConsumesCooldownAndOtherPlayerCanFireIndependently` |
+| Snapshot delivery, input acknowledgement and slow-peer handling | `tests/python/test_snapshots.py::test_live_snapshot_stream_and_slow_peer_metric` |
+| PONG timestamp echo | `tests/python/test_snapshots.py::test_live_snapshot_stream_and_slow_peer_metric` |
+| Per-player rate limits survive reconnect | `NetworkServicePlayerRateTest.PerPlayerRateLimitRejectsAfterReconnect` |
+| Live evidence chain and credential exclusion | `tests/python/test_snapshots.py::test_live_snapshot_stream_and_slow_peer_metric` |
+| Evidence tamper detection | `EvidenceTest.DetectsTampering` |
+| Evidence restart refuses a truncated log | `EvidenceFileTest.RefusesToResumeWhenLogWasTruncated` |
 | Seeded holdout separation in the existing movement evaluation | `MovementStatisticsEvaluationTest.EvaluatesDisjointSeededHoldout` |
 
 ## Open risks
 
-Live snapshot rate, slow-peer handling and cross-client state agreement need
-integrated tests. The vector test covers parsing only. The existing seeded
-holdout test does not establish whole-system simulator isolation. The
-evaluation still needs evidence for destination restrictions and independent
-detector evidence checkpoints.
+Deathmatch enforcement, the T6 headless match and the T7 reconciliation
+thresholds remain Planned. Adverse simulator fixtures run offline. The
+existing seeded holdout test covers the movement evaluation. End-to-end
+simulator destination restrictions and evaluation isolation still need evidence.
+
+The live evidence test uses a separate checkpoint file. Operators must
+protect the trusted checkpoint independently of the log.
