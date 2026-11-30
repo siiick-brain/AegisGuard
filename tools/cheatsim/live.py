@@ -66,7 +66,7 @@ class Plan:
             raise ValueError("unknown cheat or preset")
         if not 0 <= self.latency_ms <= 500 or not 0 <= self.jitter_ms <= 100:
             raise ValueError("latency must be 0 to 500 ms and jitter 0 to 100 ms")
-        if not 0 <= self.loss_percent <= 100 or not 0 < self.duration_s <= 120:
+        if not 0 <= self.loss_percent <= 100 or not 0 < self.duration_s <= 300:
             raise ValueError("invalid loss or duration")
 
 

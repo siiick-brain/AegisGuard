@@ -367,12 +367,14 @@ def main() -> None:
             parser.error("T6 and T7 need --godot")
         options.output.mkdir(parents=True, exist_ok=True)
         client: dict[str, Any] = {}
+        target = options.output / "client.json"
         if "reconciliation" in selected:
             # T7 latency is applied to each direction, so 100 ms is about a 200 ms round trip.
             client["t7"] = [reconciliation(binary, options.godot, 100, loss, seeds()[0]) for loss in (0.0, 2.0)]
+            target.write_text(json.dumps(client, indent=2), encoding="utf-8")
         if "game" in selected:
             client["t6"] = deathmatch(binary, options.godot, seeds()[0])
-        (options.output / "client.json").write_text(json.dumps(client, indent=2), encoding="utf-8")
+            target.write_text(json.dumps(client, indent=2), encoding="utf-8")
         print(json.dumps(client)[:2000])
         selected -= {"game", "reconciliation"}
         if not selected:
