@@ -162,6 +162,13 @@ std::shared_ptr<asio::ssl::context> make_server_tls(
         }
         context->load_verify_file(config.admin_ca_certificate);
         context->set_verify_mode(asio::ssl::verify_peer);
+        // OpenSSL aborts a resumption attempt with internal_error when a
+        // verifying server has no session ID context. Java clients resume.
+        constexpr unsigned char session_context[] = "aegisguard-admin";
+        if (SSL_CTX_set_session_id_context(context->native_handle(), session_context,
+                sizeof(session_context) - 1) != 1) {
+            throw std::runtime_error("could not set the admin TLS session context");
+        }
     }
     return context;
 }
@@ -543,6 +550,11 @@ private:
         response_ = "HTTP/1.1 " + std::string(status) + "\r\n" +
             "Content-Type: " + std::string(content_type) + "\r\n" +
             "Content-Length: " + std::to_string(body.size()) + "\r\n" +
+            // Admin data is per request and never meant for a cache or another origin.
+            "Cache-Control: no-store\r\n"
+            "X-Content-Type-Options: nosniff\r\n"
+            "Strict-Transport-Security: max-age=31536000\r\n"
+            "Cross-Origin-Resource-Policy: same-origin\r\n"
             "Connection: close\r\n\r\n" + std::string(body);
         const auto self = shared_from_this();
         asio::async_write(stream_, asio::buffer(response_),
