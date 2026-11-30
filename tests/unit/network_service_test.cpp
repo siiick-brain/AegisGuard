@@ -183,6 +183,7 @@ protected:
         credential_ = issued.credential;
 
         NetworkServiceConfig config;
+        config.snapshot_rate_hz = 0;
         config.maximum_connections = 1;
         config.authentication_timeout = 500ms;
         config.frame_timeout = 150ms;
@@ -391,6 +392,14 @@ protected:
     void customize_network_config(NetworkServiceConfig& config) override {
         config.ip_rate_capacity = 2.0;
         config.ip_rate_per_second = 0.001;
+    }
+};
+
+class NetworkServicePlayerRateTest : public NetworkServiceTest {
+protected:
+    void customize_network_config(NetworkServiceConfig& config) override {
+        config.player_rate_limit = 1;
+        config.player_rate_window = 30s;
     }
 };
 
@@ -721,10 +730,46 @@ TEST_F(NetworkServiceTest, AuthenticatedFireUsesServerValidatedHitAndHealth) {
     const auto frame = make_fire_frame(1, 0, simulation_tick());
     asio::write(client, asio::buffer(frame));
 
+    std::array<std::uint8_t, kProtocolHeaderSize + 27> event{};
+    asio::error_code read_error;
+    asio::read(client, asio::buffer(event), read_error);
+    ASSERT_FALSE(read_error) << read_error.message();
+    ASSERT_EQ(validate_wire_frame(event), ProtocolError::none);
+    EXPECT_EQ(decode_protocol_header(event).message_type, kEventMessageType);
+    const auto payload = std::span(event).subspan(kProtocolHeaderSize);
+    EXPECT_EQ(payload[0], 1);
+    EXPECT_EQ(payload[8], 7);
+    EXPECT_EQ(payload[16], 8);
+    EXPECT_EQ(payload[17], 0);
+    EXPECT_EQ(payload[18], 25);
+
     ASSERT_TRUE(wait_for_player_health(8, 75));
     EXPECT_EQ(player_state(7)->health, 100U);
     EXPECT_DOUBLE_EQ(player_state(8)->position.x, target_before->position.x);
     EXPECT_DOUBLE_EQ(player_state(8)->position.y, target_before->position.y);
+}
+
+TEST_F(NetworkServiceTest, SendsOutOfWindowFireRejectWithoutChangingHealth) {
+    asio::io_context client_io;
+    asio::ssl::context client_tls(asio::ssl::context::tls_client);
+    client_tls.set_verify_mode(asio::ssl::verify_none);
+    auto client = connect_client(client_io, client_tls);
+    authenticate(client, credential_);
+    const auto frame = make_fire_frame(1, 0, simulation_tick() + 1000);
+    asio::write(client, asio::buffer(frame));
+
+    std::array<std::uint8_t, kProtocolHeaderSize + 3> event{};
+    asio::error_code read_error;
+    asio::read(client, asio::buffer(event), read_error);
+    ASSERT_FALSE(read_error) << read_error.message();
+    ASSERT_EQ(validate_wire_frame(event), ProtocolError::none);
+    EXPECT_EQ(decode_protocol_header(event).message_type, kEventMessageType);
+    EXPECT_EQ(event[kProtocolHeaderSize], 7);
+    EXPECT_EQ(event[kProtocolHeaderSize + 1], 0);
+    EXPECT_EQ(event[kProtocolHeaderSize + 2], 2);
+    const auto target = player_state(8);
+    ASSERT_TRUE(target);
+    EXPECT_EQ(target->health, 100U);
 }
 
 TEST_F(NetworkServiceTest, RejectsForgedHealthAndHitClaimsWithoutChangingState) {
@@ -937,6 +982,39 @@ TEST_F(NetworkServiceIpRateTest, PerIpRateLimitSurvivesReconnect) {
     EXPECT_TRUE(wait_for_close(second, second_io));
     ASSERT_TRUE(wait_for_detection_count(1));
     EXPECT_EQ(detection_findings()[0].signal, RuleSignal::ip_rate_exceeded);
+}
+
+TEST_F(NetworkServicePlayerRateTest, PerPlayerRateLimitRejectsAfterReconnect) {
+    asio::io_context first_io;
+    asio::ssl::context client_tls(asio::ssl::context::tls_client);
+    client_tls.set_verify_mode(asio::ssl::verify_none);
+    auto first = connect_client(first_io, client_tls);
+    authenticate(first, credential_);
+
+    const auto first_frame = make_frame(1, 1000, 0);
+    asio::write(first, asio::buffer(first_frame));
+    ASSERT_TRUE(wait_for_player_velocity_x(5.0));
+    asio::error_code close_error;
+    first.lowest_layer().close(close_error);
+    ASSERT_TRUE(wait_for_lifecycle_event("session destroyed"));
+
+    asio::io_context second_io;
+    auto second = connect_client(second_io, client_tls);
+    authenticate(second, credential_);
+    const auto next_frame = make_frame(1, 0, 1000);
+    asio::write(second, asio::buffer(next_frame));
+    std::array<std::uint8_t, kProtocolHeaderSize + 3> response{};
+    asio::error_code read_error;
+    asio::read(second, asio::buffer(response), read_error);
+    ASSERT_FALSE(read_error) << read_error.message();
+    ASSERT_EQ(validate_wire_frame(response), ProtocolError::none);
+    EXPECT_EQ(decode_protocol_header(response).message_type, kEventMessageType);
+    EXPECT_EQ(response[kProtocolHeaderSize], 7);
+    EXPECT_EQ(response[kProtocolHeaderSize + 1], 0);
+    EXPECT_EQ(response[kProtocolHeaderSize + 2], 1);
+    const auto state = player_state();
+    ASSERT_TRUE(state);
+    EXPECT_DOUBLE_EQ(state->velocity.y, 0.0);
 }
 
 TEST_F(NetworkServiceTest, StopsAnAuthenticatedConnectionWithTlsShutdown) {

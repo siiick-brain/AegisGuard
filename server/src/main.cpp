@@ -174,7 +174,9 @@ std::string token_hex(const aegisguard::SessionCredential& credential) {
 }
 
 void write_demo_token(const std::string& path,
-                      const aegisguard::SessionCredential& credential) {
+                      const aegisguard::SessionCredential& credential,
+                      bool* created) {
+    const bool exclusive = created != nullptr;
     const std::filesystem::path token_path(path);
     if (!token_path.parent_path().empty()) {
         std::filesystem::create_directories(token_path.parent_path());
@@ -273,13 +275,17 @@ void write_demo_token(const std::string& path,
         sizeof(SECURITY_ATTRIBUTES), &security_descriptor, FALSE};
     const HANDLE raw_file = CreateFileW(
         token_path.c_str(), GENERIC_WRITE | WRITE_DAC, 0,
-        &security_attributes, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        &security_attributes, exclusive ? CREATE_NEW : OPEN_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL, nullptr);
     if (raw_file == INVALID_HANDLE_VALUE) {
         throw std::system_error(
             static_cast<int>(GetLastError()), std::system_category(),
             "could not create configured token file");
     }
     ScopedHandle file_handle(raw_file);
+    if (created) {
+        *created = true;
+    }
 
     const DWORD security_result = SetSecurityInfo(
         file_handle.get(), SE_FILE_OBJECT,
@@ -309,6 +315,9 @@ void write_demo_token(const std::string& path,
     }
 #else
     int flags = O_WRONLY | O_CREAT;
+    if (exclusive) {
+        flags |= O_EXCL;
+    }
 #ifdef O_CLOEXEC
     flags |= O_CLOEXEC;
 #endif
@@ -337,6 +346,9 @@ void write_demo_token(const std::string& path,
         int descriptor_;
     };
     ScopedFileDescriptor file(raw_file);
+    if (created) {
+        *created = true;
+    }
     if (::fchmod(file.get(), S_IRUSR | S_IWUSR) != 0 ||
         ::ftruncate(file.get(), 0) != 0) {
         throw std::system_error(
@@ -358,11 +370,73 @@ void write_demo_token(const std::string& path,
 #endif
 }
 
+void provision_demo_players(const aegisguard::ServerConfig& config,
+                            aegisguard::Simulation& simulation,
+                            aegisguard::SessionStore& sessions) {
+    const bool multiplayer = config.demo_player_count > 1;
+    if (multiplayer) {
+        auto folder = std::filesystem::weakly_canonical(
+            std::filesystem::absolute(config.token_file)).parent_path();
+        while (!folder.empty()) {
+            if (std::filesystem::exists(folder / ".git")) {
+                throw std::invalid_argument("multiplayer demo token files must be outside the repository");
+            }
+            const auto parent = folder.parent_path();
+            if (folder == parent) {
+                break;
+            }
+            folder = parent;
+        }
+    }
+
+    std::vector<std::string> token_files;
+    token_files.reserve(config.demo_player_count);
+    for (std::size_t i = 0; i < config.demo_player_count; ++i) {
+        auto token_file = i == 0 ? config.token_file
+            : config.token_file + "." + std::to_string(config.demo_player_id + i);
+        if (multiplayer && std::filesystem::exists(token_file)) {
+            throw std::invalid_argument("multiplayer demo token file already exists");
+        }
+        token_files.push_back(std::move(token_file));
+    }
+
+    std::size_t i = 0;
+    bool created = false;
+    try {
+        for (; i < config.demo_player_count; ++i) {
+            created = false;
+            const auto id = config.demo_player_id + i;
+            if (simulation.add_player(id, config.initial_position) != aegisguard::SimulationError::none) {
+                throw std::invalid_argument("configured demo player is invalid");
+            }
+            const auto issued = sessions.issue(id, aegisguard::SessionStore::Duration{3600000},
+                                               aegisguard::SessionStore::Clock::now());
+            if (issued.error != aegisguard::SessionError::none) {
+                throw std::runtime_error("could not issue demo session token");
+            }
+            write_demo_token(token_files[i], issued.credential, multiplayer ? &created : nullptr);
+        }
+    } catch (...) {
+        if (multiplayer) {
+            for (std::size_t j = 0; j < i + static_cast<std::size_t>(created); ++j) {
+                std::error_code error;
+                std::filesystem::remove(token_files[j], error);
+                if (error) {
+                    aegisguard::write_json_log("error", "demo_token_rollback_failed");
+                }
+            }
+        }
+        throw;
+    }
+}
+
 class AdminConnection final : public std::enable_shared_from_this<AdminConnection> {
 public:
     AdminConnection(Tcp::socket socket,
-                    std::shared_ptr<asio::ssl::context> tls_context)
+                    std::shared_ptr<asio::ssl::context> tls_context,
+                    const aegisguard::NetworkService& game_service)
         : stream_(std::move(socket), *tls_context),
+          game_service_(game_service),
           timeout_(stream_.get_executor()),
           request_(8192) {}
 
@@ -400,6 +474,7 @@ public:
 
 private:
     asio::ssl::stream<Tcp::socket> stream_;
+    const aegisguard::NetworkService& game_service_;
     asio::steady_timer timeout_;
     asio::streambuf request_;
     std::string response_;
@@ -430,7 +505,8 @@ private:
                         "client certificate required\n");
             } else {
                 respond("200 OK", "text/plain; version=0.0.4",
-                        "aegisguard_up 1\n");
+                        "aegisguard_up 1\naegisguard_slow_client_drops " +
+                        std::to_string(game_service_.slow_client_drops()) + "\n");
             }
         } else {
             respond("404 Not Found", "application/json", "{\"error\":\"not found\"}\n");
@@ -465,9 +541,10 @@ private:
 class AdminService final {
 public:
     AdminService(asio::io_context& io, Tcp::endpoint endpoint,
-                 std::shared_ptr<asio::ssl::context> tls_context)
+                 std::shared_ptr<asio::ssl::context> tls_context,
+                 const aegisguard::NetworkService& game_service)
         : io_(io), endpoint_(std::move(endpoint)), tls_context_(std::move(tls_context)),
-          acceptor_(io) {}
+          game_service_(game_service), acceptor_(io) {}
 
     void start() {
         asio::error_code error;
@@ -492,6 +569,7 @@ private:
     asio::io_context& io_;
     Tcp::endpoint endpoint_;
     std::shared_ptr<asio::ssl::context> tls_context_;
+    const aegisguard::NetworkService& game_service_;
     Tcp::acceptor acceptor_;
 
     void accept_next() {
@@ -500,7 +578,7 @@ private:
             [this, socket](const asio::error_code& error) {
                 if (!error) {
                     std::make_shared<AdminConnection>(
-                        std::move(*socket), tls_context_)->start();
+                        std::move(*socket), tls_context_, game_service_)->start();
                     accept_next();
                 }
             });
@@ -562,18 +640,7 @@ int main(int argc, char** argv) {
         auto game_tls = make_server_tls(config, false);
         auto admin_tls = make_server_tls(config, true);
         aegisguard::Simulation simulation(config.simulation);
-        if (simulation.add_player(config.demo_player_id, config.initial_position) !=
-            aegisguard::SimulationError::none) {
-            throw std::invalid_argument("configured demo player is invalid");
-        }
         aegisguard::SessionStore sessions(config.maximum_sessions);
-        const auto issued = sessions.issue(config.demo_player_id,
-            aegisguard::SessionStore::Duration{3600000},
-            aegisguard::SessionStore::Clock::now());
-        if (issued.error != aegisguard::SessionError::none) {
-            throw std::runtime_error("could not issue demo session token");
-        }
-        write_demo_token(config.token_file, issued.credential);
 
         aegisguard::NetworkServiceConfig network_config;
         network_config.endpoint = Tcp::endpoint(
@@ -589,7 +656,14 @@ int main(int argc, char** argv) {
             config.maximum_tracked_ip_rates;
         network_config.maximum_queued_intents_per_player =
             config.maximum_queued_intents_per_player;
+        network_config.player_rate_limit = config.player_rate_limit;
+        network_config.player_rate_window = config.player_rate_window;
+        network_config.maximum_tracked_player_rates = config.maximum_tracked_player_rates;
+        network_config.snapshot_rate_hz = config.snapshot_rate_hz;
+        network_config.maximum_outbound_frames = config.maximum_outbound_frames;
         network_config.movement_anomaly.maximum_speed = config.simulation.max_speed;
+        network_config.evidence_log_path = config.evidence_log_path;
+        network_config.evidence_checkpoint_path = config.evidence_checkpoint_path;
         network_config.on_error = [](std::error_code error) {
             aegisguard::write_json_log(
                 "error", "network_service_error", error.message());
@@ -600,10 +674,28 @@ int main(int argc, char** argv) {
                 aegisguard::rule_signal_description(finding.signal));
         };
 
+        if (!config.evidence_log_path.empty()) {
+            namespace fs = std::filesystem;
+            const auto log = fs::weakly_canonical(fs::absolute(config.evidence_log_path));
+            const auto checkpoint = fs::weakly_canonical(fs::absolute(config.evidence_checkpoint_path));
+            for (std::size_t i = 0; i < config.demo_player_count; ++i) {
+                const auto name = i == 0 ? config.token_file
+                    : config.token_file + "." + std::to_string(config.demo_player_id + i);
+                const auto token = fs::weakly_canonical(fs::absolute(name));
+                const auto shares_token = [&](const fs::path& path) {
+                    return token == path ||
+                        (fs::exists(token) && fs::exists(path) && fs::equivalent(token, path));
+                };
+                if (shares_token(log) || shares_token(checkpoint)) {
+                    throw std::invalid_argument("evidence paths must not share a demo token path");
+                }
+            }
+        }
         aegisguard::NetworkService game_service(
             io, game_tls, sessions, simulation, std::move(network_config));
+        provision_demo_players(config, simulation, sessions);
         AdminService admin_service(*io, Tcp::endpoint(
-            asio::ip::make_address(config.bind_address), config.admin_port), admin_tls);
+            asio::ip::make_address(config.bind_address), config.admin_port), admin_tls, game_service);
         asio::signal_set signals(*io, SIGINT, SIGTERM);
     #ifdef SIGBREAK
         signals.add(SIGBREAK);
