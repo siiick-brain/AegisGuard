@@ -2,7 +2,9 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <limits>
+#include <optional>
 #include <numbers>
 #include <stdexcept>
 
@@ -224,13 +226,41 @@ TEST(InputTelemetryTest, ReportsSustainedDesyncAndForgivesAnIsolatedCorrection) 
     InputDecodeResult frame;
     frame.movement = sample(16.0, 10.0);
     EXPECT_FALSE(detector.observe(frame, authoritative, world, now));
-    frame.movement = sample(12.0, 10.0);
+    frame.movement = sample(10.2, 10.0);
     EXPECT_FALSE(detector.observe(frame, authoritative, world, now + std::chrono::milliseconds(150)));
     frame.movement = sample(16.0, 10.0);
     EXPECT_FALSE(detector.observe(frame, authoritative, world, now + std::chrono::milliseconds(170)));
     EXPECT_FALSE(detector.observe(frame, authoritative, world, now + std::chrono::milliseconds(190)));
     EXPECT_EQ(detector.observe(frame, authoritative, world, now + std::chrono::milliseconds(210)),
               RuleSignal::claimed_position_desync);
+}
+
+TEST(InputTelemetryTest, AcceptsLaggingClaimsOnTheServerTrack) {
+    InputTelemetry detector({});
+    const auto start = Clock::time_point{};
+    InputDecodeResult frame;
+    // The server moves 5 units per second. The client claims positions it saw
+    // about 300 ms earlier, which lie on the track but far from the present.
+    for (int i = 0; i < 60; ++i) {
+        const Vec2 server{10.0 + i * 5.0 / 60.0, 10.0};
+        frame.movement = sample(std::max(10.0, server.x - 1.5), 10.0);
+        EXPECT_FALSE(detector.observe(frame, server, {100.0, 100.0},
+            start + std::chrono::milliseconds(17 * i))) << i;
+    }
+}
+
+TEST(InputTelemetryTest, ReportsSmallOffsetsTheServerNeverHeld) {
+    InputTelemetry detector({});
+    const auto start = Clock::time_point{};
+    InputDecodeResult frame;
+    std::optional<RuleSignal> signal;
+    for (int i = 0; i < 6 && !signal; ++i) {
+        const Vec2 server{10.0 + i * 5.0 / 60.0, 10.0};
+        // A 0.83 unit sideways jump that a per-sample speed bound allows.
+        frame.movement = sample(server.x, 10.0 + (i >= 1 ? 0.83 : 0.0));
+        signal = detector.observe(frame, server, {100.0, 100.0}, start + std::chrono::milliseconds(17 * i));
+    }
+    EXPECT_EQ(signal, RuleSignal::claimed_position_desync);
 }
 
 TEST(InputTelemetryTest, RespawnForgivesClaimsSentBeforeTheClientSawIt) {

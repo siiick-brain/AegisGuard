@@ -6,6 +6,7 @@
 
 #include <array>
 #include <chrono>
+#include <deque>
 #include <optional>
 
 namespace aegisguard {
@@ -62,7 +63,7 @@ public:
     explicit InputTelemetry(MovementAnomalyConfig config);
     // Claims already in flight when the server respawns a player still name
     // the old position, so they do not count toward desync.
-    void expect_spawn() noexcept { spawn_pending_ = true; desync_samples_ = 0; }
+    void expect_spawn() noexcept { spawn_pending_ = true; desync_samples_ = 0; track_.clear(); }
     void expire_spawn() noexcept { spawn_pending_ = false; }
     [[nodiscard]] std::optional<RuleSignal> observe(
         const InputDecodeResult& input, Vec2 authoritative_position, Vec2 world_bounds,
@@ -72,6 +73,8 @@ public:
 
 private:
     static constexpr std::size_t kAimWindow = 8;
+    // About one second of authoritative positions at 60 inputs per second.
+    static constexpr std::size_t kTrackLength = 64;
     MovementAnomalyConfig config_;
     std::array<double, kAimWindow> aim_errors_{};
     std::array<double, kAimWindow> reaction_seconds_{};
@@ -87,6 +90,7 @@ private:
     unsigned desync_samples_{};
     bool have_received_{};
     bool spawn_pending_{};
+    std::deque<Vec2> track_;
 };
 
 void validate_movement_anomaly_config(const MovementAnomalyConfig& config);

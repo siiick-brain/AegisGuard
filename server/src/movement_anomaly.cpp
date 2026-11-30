@@ -112,8 +112,6 @@ std::optional<RuleSignal> InputTelemetry::observe(
     if (input.error != ProtocolError::none || (have_received_ && now < last_receive_)) {
         return std::nullopt;
     }
-    const double elapsed = have_received_
-        ? std::chrono::duration<double>(now - last_receive_).count() : 0.0;
     last_receive_ = now;
     have_received_ = true;
 
@@ -122,9 +120,24 @@ std::optional<RuleSignal> InputTelemetry::observe(
     const double edge = config_.position_jitter_tolerance;
     const bool outside = x < -edge || x > world_bounds.x + edge ||
                          y < -edge || y > world_bounds.y + edge;
-    const double drift = std::hypot(x - authoritative_position.x, y - authoritative_position.y);
-    const double grace = config_.position_latency_grace_seconds;
-    const double tolerance = edge + config_.maximum_speed * (grace + std::min(grace, elapsed));
+    // Honest clients claim a position the server held recently, so a lagging
+    // claim still lies on the track. Distance from it needs no latency grace.
+    track_.push_back(authoritative_position);
+    if (track_.size() > kTrackLength) {
+        track_.pop_front();
+    }
+    double drift = std::hypot(x - track_.front().x, y - track_.front().y);
+    for (std::size_t i = 1; i < track_.size(); ++i) {
+        const Vec2 a = track_[i - 1];
+        const Vec2 b = track_[i];
+        const double dx = b.x - a.x;
+        const double dy = b.y - a.y;
+        const double length = dx * dx + dy * dy;
+        const double t = length == 0.0 ? 0.0
+            : std::clamp(((x - a.x) * dx + (y - a.y) * dy) / length, 0.0, 1.0);
+        drift = std::min(drift, std::hypot(x - (a.x + t * dx), y - (a.y + t * dy)));
+    }
+    constexpr double kTrackTolerance = 0.5;
     const auto sustained = [](unsigned& samples, bool exceeds_threshold) {
         samples = exceeds_threshold ? samples + 1 : 0;
         if (samples == 3) {
@@ -134,7 +147,7 @@ std::optional<RuleSignal> InputTelemetry::observe(
         return false;
     };
     const bool wall_signal = sustained(outside_samples_, outside);
-    bool drifted = !outside && drift > tolerance;
+    bool drifted = !outside && drift > kTrackTolerance;
     if (spawn_pending_) {
         spawn_pending_ = drifted;
         drifted = false;
