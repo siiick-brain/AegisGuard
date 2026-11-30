@@ -489,7 +489,7 @@ ServerConfig parse_server_config(std::string_view json) {
         config.player_rate_window > std::chrono::minutes{1} ||
         config.maximum_sessions == 0 || config.demo_player_id == 0 ||
         config.maximum_outbound_frames == 0 || config.maximum_outbound_frames > 1024 ||
-        config.demo_player_count == 0 || config.demo_player_count > 16 ||
+        config.demo_player_count == 0 || config.demo_player_count > 64 ||
         (config.simulation.deathmatch &&
          (config.demo_player_count < 2 || config.demo_player_count > 8)) ||
         config.demo_player_count > config.maximum_sessions ||

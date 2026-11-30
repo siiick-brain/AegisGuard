@@ -162,9 +162,10 @@ TEST(ServerConfigTest, ChecksSnapshotAndDemoProvisioningLimits) {
     EXPECT_EQ(config.snapshot_rate_hz, 30U);
     EXPECT_EQ(config.maximum_outbound_frames, 3U);
     EXPECT_EQ(config.demo_player_count, 2U);
+    EXPECT_EQ(parse_server_config(R"({"demo_player_count": 64})").demo_player_count, 64U);
     for (const char* document : {
              R"({"snapshot_rate_hz": 0})", R"({"maximum_outbound_frames": 0})",
-             R"({"demo_player_count": 17})", R"({"demo_player_count": 2, "maximum_sessions": 1})",
+             R"({"demo_player_count": 65})", R"({"demo_player_count": 2, "maximum_sessions": 1})",
              R"({"demo_player_count": 2, "demo_player_id": 18446744073709551615})"}) {
         EXPECT_THROW(static_cast<void>(parse_server_config(document)), std::invalid_argument);
     }
