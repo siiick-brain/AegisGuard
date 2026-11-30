@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="580" font-family="sans-serif" font-size="11">
+<text x="10" y="18">Detection rate per cheat and preset (live loopback lab runs)</text>
+<text x="10" y="41">aim_snap moderate</text>
+<rect x="190" y="30" width="384.0" height="14" fill="#4f7fbf"/>
+<text x="580.0" y="41">0.80</text>
+<text x="10" y="61">aim_snap obvious</text>
+<rect x="190" y="50" width="480.0" height="14" fill="#1f3f73"/>
+<text x="676.0" y="61">1.00</text>
+<text x="10" y="81">aim_snap subtle</text>
+<rect x="190" y="70" width="288.0" height="14" fill="#9db4d8"/>
+<text x="484.0" y="81">0.60</text>
+<text x="10" y="101">aimbot moderate</text>
+<rect x="190" y="90" width="0.0" height="14" fill="#4f7fbf"/>
+<text x="196.0" y="101">0.00</text>
+<text x="10" y="121">aimbot obvious</text>
+<rect x="190" y="110" width="0.0" height="14" fill="#1f3f73"/>
+<text x="196.0" y="121">0.00</text>
+<text x="10" y="141">aimbot subtle</text>
+<rect x="190" y="130" width="144.0" height="14" fill="#9db4d8"/>
+<text x="340.0" y="141">0.30</text>
+<text x="10" y="161">clock_jump moderate</text>
+<rect x="190" y="150" width="336.0" height="14" fill="#4f7fbf"/>
+<text x="532.0" y="161">0.70</text>
+<text x="10" y="181">clock_jump obvious</text>
+<rect x="190" y="170" width="288.0" height="14" fill="#1f3f73"/>
+<text x="484.0" y="181">0.60</text>
+<text x="10" y="201">clock_jump subtle</text>
+<rect x="190" y="190" width="432.0" height="14" fill="#9db4d8"/>
+<text x="628.0" y="201">0.90</text>
+<text x="10" y="221">flood moderate</text>
+<rect x="190" y="210" width="480.0" height="14" fill="#4f7fbf"/>
+<text x="676.0" y="221">1.00</text>
+<text x="10" y="241">flood obvious</text>
+<rect x="190" y="230" width="480.0" height="14" fill="#1f3f73"/>
+<text x="676.0" y="241">1.00</text>
+<text x="10" y="261">flood subtle</text>
+<rect x="190" y="250" width="480.0" height="14" fill="#9db4d8"/>
+<text x="676.0" y="261">1.00</text>
+<text x="10" y="281">replay moderate</text>
+<rect x="190" y="270" width="480.0" height="14" fill="#4f7fbf"/>
+<text x="676.0" y="281">1.00</text>
+<text x="10" y="301">replay obvious</text>
+<rect x="190" y="290" width="480.0" height="14" fill="#1f3f73"/>
+<text x="676.0" y="301">1.00</text>
+<text x="10" y="321">replay subtle</text>
+<rect x="190" y="310" width="480.0" height="14" fill="#9db4d8"/>
+<text x="676.0" y="321">1.00</text>
+<text x="10" y="341">speed moderate</text>
+<rect x="190" y="330" width="480.0" height="14" fill="#4f7fbf"/>
+<text x="676.0" y="341">1.00</text>
+<text x="10" y="361">speed obvious</text>
+<rect x="190" y="350" width="480.0" height="14" fill="#1f3f73"/>
+<text x="676.0" y="361">1.00</text>
+<text x="10" y="381">speed subtle</text>
+<rect x="190" y="370" width="480.0" height="14" fill="#9db4d8"/>
+<text x="676.0" y="381">1.00</text>
+<text x="10" y="401">teleport moderate</text>
+<rect x="190" y="390" width="144.0" height="14" fill="#4f7fbf"/>
+<text x="340.0" y="401">0.30</text>
+<text x="10" y="421">teleport obvious</text>
+<rect x="190" y="410" width="480.0" height="14" fill="#1f3f73"/>
+<text x="676.0" y="421">1.00</text>
+<text x="10" y="441">teleport subtle</text>
+<rect x="190" y="430" width="192.0" height="14" fill="#9db4d8"/>
+<text x="388.0" y="441">0.40</text>
+<text x="10" y="461">triggerbot moderate</text>
+<rect x="190" y="450" width="384.0" height="14" fill="#4f7fbf"/>
+<text x="580.0" y="461">0.80</text>
+<text x="10" y="481">triggerbot obvious</text>
+<rect x="190" y="470" width="144.0" height="14" fill="#1f3f73"/>
+<text x="340.0" y="481">0.30</text>
+<text x="10" y="501">triggerbot subtle</text>
+<rect x="190" y="490" width="96.0" height="14" fill="#9db4d8"/>
+<text x="292.0" y="501">0.20</text>
+<text x="10" y="521">wall_clip moderate</text>
+<rect x="190" y="510" width="480.0" height="14" fill="#4f7fbf"/>
+<text x="676.0" y="521">1.00</text>
+<text x="10" y="541">wall_clip obvious</text>
+<rect x="190" y="530" width="480.0" height="14" fill="#1f3f73"/>
+<text x="676.0" y="541">1.00</text>
+<text x="10" y="561">wall_clip subtle</text>
+<rect x="190" y="550" width="480.0" height="14" fill="#9db4d8"/>
+<text x="676.0" y="561">1.00</text>
+</svg>
