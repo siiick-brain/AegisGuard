@@ -40,6 +40,14 @@ MovementAnomalyDetector::MovementAnomalyDetector(
     }
 }
 
+void MovementAnomalyDetector::expect_spawn(Vec2 position) noexcept {
+    expected_spawn_ = position;
+}
+
+void MovementAnomalyDetector::expire_spawn() noexcept {
+    expected_spawn_.reset();
+}
+
 MovementAnomaly MovementAnomalyDetector::observe(
     const MoveFrame& frame, Clock::time_point now) noexcept {
     if (!std::isfinite(frame.reported_position_x) ||
@@ -49,6 +57,16 @@ MovementAnomaly MovementAnomalyDetector::observe(
     }
     if (now < previous_time_) {
         return MovementAnomaly::clock_regression;
+    }
+    if (expected_spawn_) {
+        const double radius = std::min(config_.teleport_distance_threshold / 2.0,
+            config_.position_jitter_tolerance +
+                config_.maximum_speed * config_.position_latency_grace_seconds);
+        if (std::hypot(frame.reported_position_x - expected_spawn_->x,
+                       frame.reported_position_y - expected_spawn_->y) <= radius) {
+            previous_position_ = *expected_spawn_;
+            expected_spawn_.reset();
+        }
     }
     const double elapsed = std::chrono::duration<double>(
         now - previous_time_).count();

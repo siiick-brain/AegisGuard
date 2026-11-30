@@ -25,7 +25,8 @@ class Combat {
 public:
     explicit Combat(Simulation& simulation) : simulation_(simulation) {}
 
-    [[nodiscard]] CombatResult fire(const FireIntent& intent);
+    [[nodiscard]] CombatResult fire(const FireIntent& intent, bool restricted = false);
+    void begin_round() noexcept { last_fired_.clear(); }
 
 private:
     Simulation& simulation_;

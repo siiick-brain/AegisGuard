@@ -181,6 +181,9 @@ public:
         void send_snapshot(WorldSnapshot snapshot, std::uint64_t ack_sequence);
         void send_hit(std::uint64_t attacker, std::uint64_t victim,
                       std::uint16_t damage, Tick tick);
+        void send_match_event(std::span<const std::uint8_t> payload);
+        void send_enforcement(std::uint8_t action, std::uint16_t reason);
+        void expect_match_spawn();
         [[nodiscard]] std::optional<std::uint64_t> player_id() const noexcept;
         [[nodiscard]] SessionError session_status(
             SteadyClock::time_point now) const;
@@ -195,6 +198,7 @@ public:
         bool observe_input(const InputDecodeResult& input, SteadyClock::time_point now);
         void send_pong(const std::uint8_t* timestamp);
         void send_reject(std::uint16_t reason);
+        void close_with_observation(RuleSignal signal);
         void enqueue_outbound(net::Frame frame);
         void write_next();
 
@@ -211,6 +215,8 @@ public:
         std::uint64_t outbound_sequence_{};
         bool reading_{};
         bool writing_{};
+        bool kick_pending_{};
+        std::optional<Tick> match_spawn_tick_;
         std::optional<MovementAnomalyDetector> movement_detector_;
         std::optional<InputTelemetry> input_telemetry_;
         std::string evidence_session_;
@@ -425,12 +431,14 @@ private:
                     inputs.push_back(PlayerInput{
                         player_id, intent_queue.advance_tick()});
                 }
+                const auto previous_phase = self->simulation_.match_phase();
                 if (self->simulation_.step(inputs) != SimulationError::none) {
                     self->config_.on_error(service_error());
                     self->stop();
                     return;
                 }
 
+                self->publish_match_tick(previous_phase);
                 self->publish_snapshots(now);
                 self->next_tick_ += self->tick_interval_;
                 const auto tick_now = SteadyClock::now();
@@ -449,7 +457,7 @@ private:
         const auto& current = intents_by_player_.at(id).current();
         return WorldPlayerState{id, wire_position(player->position.x),
             wire_position(player->position.y), current.yaw, player->health,
-            player->health != 0, false};
+            player->health != 0, simulation_.spawn_protected(id)};
     }
 
     void publish_snapshots(SteadyClock::time_point now) {
@@ -499,6 +507,62 @@ private:
         }
     }
 
+    void publish_match_event(std::span<const std::uint8_t> payload) {
+        const std::vector recipients(connections_.begin(), connections_.end());
+        for (const auto& connection : recipients) {
+            if (connection->ready_for_snapshot()) {
+                connection->send_match_event(payload);
+            }
+        }
+    }
+
+    void publish_round_result() {
+        publish_match_event(net::round_end_payload(
+            simulation_.match_phase_tick(), simulation_.match_ranking()));
+    }
+
+    void publish_match_tick(MatchPhase previous) {
+        const auto phase = simulation_.match_phase();
+        if (previous != phase) {
+            if (phase == MatchPhase::playing) {
+                combat_.begin_round();
+                for (const auto& connection : connections_) {
+                    if (connection->ready_for_snapshot()) {
+                        connection->expect_match_spawn();
+                    }
+                }
+                publish_match_event(net::round_start_payload(simulation_.match_phase_tick()));
+            } else if (phase == MatchPhase::intermission) {
+                publish_round_result();
+            }
+        }
+        for (const auto id : simulation_.match_respawned()) {
+            const auto active = active_players_.find(id);
+            const auto peer = active == active_players_.end() ? nullptr : active->second.lock();
+            if (peer && peer->ready_for_snapshot()) {
+                peer->expect_match_spawn();
+                publish_match_event(net::life_payload(net::LifeEvent::respawn, id, simulation_.tick()));
+            }
+        }
+    }
+
+    void match_player_ready(Connection& connection, std::uint64_t id) {
+        if (!simulation_.deathmatch_enabled()) {
+            return;
+        }
+        simulation_.set_match_connected(id, true);
+        if (simulation_.match_phase() == MatchPhase::playing) {
+            connection.send_match_event(net::round_start_payload(simulation_.match_phase_tick()));
+        } else if (simulation_.match_phase() == MatchPhase::intermission) {
+            connection.send_match_event(net::round_end_payload(
+                simulation_.match_phase_tick(), simulation_.match_ranking()));
+        }
+        if (const auto restriction = restricted_players_.find(id);
+            restriction != restricted_players_.end()) {
+            connection.send_enforcement(1, restriction->second);
+        }
+    }
+
     void register_player(
         const std::shared_ptr<Connection>& connection,
         std::uint64_t player_id,
@@ -531,7 +595,7 @@ private:
             return false;
         }
         if (result.finding) {
-            const auto& finding = *result.finding;
+            auto finding = *result.finding;
             if (evidence_) {
                 const auto observations = "observations=" + std::to_string(finding.observations_in_window);
                 const auto measurements = detail.empty() ? observations : observations + " " + std::string(detail);
@@ -539,6 +603,26 @@ private:
                     config_.on_error(service_error());
                     stop();
                     return false;
+                }
+            }
+            if (simulation_.deathmatch_enabled() &&
+                (finding.recommended_action == RecommendedAction::throttle ||
+                 finding.recommended_action == RecommendedAction::disconnect)) {
+                const auto active = active_players_.find(player_id);
+                const auto peer = active == active_players_.end() ? nullptr : active->second.lock();
+                if (peer && peer->ready_for_snapshot()) {
+                    const auto reason = static_cast<std::uint16_t>(static_cast<unsigned>(signal) + 1U);
+                    if (finding.recommended_action == RecommendedAction::disconnect) {
+                        peer->send_enforcement(2, reason);
+                        finding.applied_action = RecommendedAction::disconnect;
+                        config_.on_detection(finding);
+                        return false;
+                    }
+                    const auto [restriction, inserted] = restricted_players_.try_emplace(player_id, reason);
+                    if (inserted) {
+                        peer->send_enforcement(1, restriction->second);
+                        finding.applied_action = RecommendedAction::throttle;
+                    }
                 }
             }
             config_.on_detection(finding);
@@ -558,6 +642,7 @@ private:
             active->second.lock() == connection) {
             active_players_.erase(active);
             intents_by_player_.erase(*player_id);
+            simulation_.set_match_connected(*player_id, false);
         }
     }
 
@@ -581,6 +666,7 @@ private:
     std::set<std::shared_ptr<Connection>> connections_;
     std::map<std::uint64_t, std::weak_ptr<Connection>> active_players_;
     std::map<std::uint64_t, IntentQueue> intents_by_player_;
+    std::map<std::uint64_t, std::uint16_t> restricted_players_;
     bool started_{};
     bool stopping_{};
     std::atomic_bool stop_requested_{};
@@ -678,7 +764,7 @@ void NetworkService::Impl::Connection::begin_tls_shutdown() {
 }
 
 bool NetworkService::Impl::Connection::ready_for_snapshot() const noexcept {
-    return hello_received_ && !shutdown_requested_ && !closed_;
+    return hello_received_ && !shutdown_requested_ && !closed_ && !kick_pending_;
 }
 
 void NetworkService::Impl::Connection::send_snapshot(
@@ -725,6 +811,29 @@ void NetworkService::Impl::Connection::send_hit(
     enqueue_outbound(net::encode_hit(attacker, victim, damage, tick, ++outbound_sequence_));
 }
 
+void NetworkService::Impl::Connection::expect_match_spawn() {
+    const auto player = owner_->simulation_.player(*player_id_);
+    if (movement_detector_ && player) {
+        movement_detector_->expect_spawn(player->position);
+        match_spawn_tick_ = owner_->simulation_.tick();
+    }
+}
+
+void NetworkService::Impl::Connection::send_match_event(std::span<const std::uint8_t> payload) {
+    enqueue_outbound(net::encode_event(payload, ++outbound_sequence_));
+}
+
+void NetworkService::Impl::Connection::send_enforcement(std::uint8_t action, std::uint16_t reason) {
+    const std::array<std::uint8_t, 4> payload{8, action,
+        static_cast<std::uint8_t>(reason >> 8U), static_cast<std::uint8_t>(reason)};
+    if (action == 2) {
+        kick_pending_ = true;
+        owner_->simulation_.set_match_connected(*player_id_, false);
+        arm_timeout(owner_->config_.frame_timeout);
+    }
+    send_match_event(payload);
+}
+
 void NetworkService::Impl::Connection::send_pong(const std::uint8_t* timestamp) {
     enqueue_outbound(net::encode_pong(
         std::span<const std::uint8_t, 8>(timestamp, 8), ++outbound_sequence_));
@@ -734,6 +843,15 @@ void NetworkService::Impl::Connection::send_reject(std::uint16_t reason) {
     const std::array<std::uint8_t, 3> payload{7,
         static_cast<std::uint8_t>(reason >> 8U), static_cast<std::uint8_t>(reason)};
     enqueue_outbound(net::encode_event(payload, ++outbound_sequence_));
+}
+
+void NetworkService::Impl::Connection::close_with_observation(RuleSignal signal) {
+    if (player_id_) {
+        owner_->report_rule_signal(*player_id_, signal, evidence_session_);
+    }
+    if (!kick_pending_) {
+        close();
+    }
 }
 
 void NetworkService::Impl::Connection::enqueue_outbound(net::Frame frame) {
@@ -748,7 +866,13 @@ void NetworkService::Impl::Connection::enqueue_outbound(net::Frame frame) {
 
 void NetworkService::Impl::Connection::write_next() {
     auto frame = outbound_.front();
-    if (!frame || closed_) {
+    if (closed_) {
+        return;
+    }
+    if (!frame) {
+        if (kick_pending_) {
+            close();
+        }
         return;
     }
     writing_ = true;
@@ -862,7 +986,7 @@ void NetworkService::Impl::Connection::read_credential() {
 }
 
 void NetworkService::Impl::Connection::read_header() {
-    if (closed_) {
+    if (closed_ || kick_pending_) {
         return;
     }
     arm_timeout(owner_->config_.frame_timeout);
@@ -873,6 +997,9 @@ void NetworkService::Impl::Connection::read_header() {
         asio::bind_executor(owner_->strand_,
             [self](const asio::error_code& error, std::size_t) {
                 self->reading_ = false;
+                if (self->kick_pending_) {
+                    return;
+                }
                 if (error || self->shutdown_requested_) {
                     self->cancel_timeout();
                     if (self->shutdown_requested_ && self->authenticated_) {
@@ -911,8 +1038,11 @@ void NetworkService::Impl::Connection::read_payload() {
         asio::buffer(frame_.data() + kProtocolHeaderSize, payload_size),
         asio::bind_executor(owner_->strand_,
             [self](const asio::error_code& error, std::size_t) {
-                self->cancel_timeout();
                 self->reading_ = false;
+                if (self->kick_pending_) {
+                    return;
+                }
+                self->cancel_timeout();
                 if (error || self->shutdown_requested_) {
                     if (self->shutdown_requested_ &&
                         self->authenticated_) {
@@ -933,6 +1063,7 @@ void NetworkService::Impl::Connection::read_payload() {
                         return;
                     }
                     self->hello_received_ = true;
+                    self->owner_->match_player_ready(*self, *self->player_id_);
                     self->read_header();
                     return;
                 }
@@ -970,11 +1101,10 @@ void NetworkService::Impl::Connection::read_payload() {
                 if (decode_error != ProtocolError::none) {
                     const bool out_of_range =
                         decode_error == ProtocolError::invalid_movement;
-                    const auto player_id = self->player_id_;
-                    self->close();
-                    if (out_of_range && player_id) {
-                        self->owner_->report_rule_signal(
-                            *player_id, RuleSignal::movement_out_of_range, self->evidence_session_);
+                    if (out_of_range) {
+                        self->close_with_observation(RuleSignal::movement_out_of_range);
+                    } else {
+                        self->close();
                     }
                     return;
                 }
@@ -994,33 +1124,21 @@ void NetworkService::Impl::Connection::read_payload() {
                     self->sequence_guard_.accept(
                         self->current_header_.sequence);
                 if (sequence_error != ProtocolError::none) {
-                    const auto player_id = self->player_id_;
-                    self->close();
-                    if (sequence_error == ProtocolError::replay_or_out_of_order &&
-                        player_id) {
-                        self->owner_->report_rule_signal(
-                            *player_id, RuleSignal::replayed_sequence, self->evidence_session_);
+                    if (sequence_error == ProtocolError::replay_or_out_of_order) {
+                        self->close_with_observation(RuleSignal::replayed_sequence);
+                    } else {
+                        self->close();
                     }
                     return;
                 }
                 const auto now = SteadyClock::now();
                 if (!self->owner_->ip_rate_limiter_.consume(
                         self->remote_ip_, now)) {
-                    const auto player_id = self->player_id_;
-                    self->close();
-                    if (player_id) {
-                        self->owner_->report_rule_signal(
-                            *player_id, RuleSignal::ip_rate_exceeded, self->evidence_session_);
-                    }
+                    self->close_with_observation(RuleSignal::ip_rate_exceeded);
                     return;
                 }
                 if (!self->limiter_.consume(now)) {
-                    const auto player_id = self->player_id_;
-                    self->close();
-                    if (player_id) {
-                        self->owner_->report_rule_signal(
-                            *player_id, RuleSignal::movement_rate_exceeded, self->evidence_session_);
-                    }
+                    self->close_with_observation(RuleSignal::movement_rate_exceeded);
                     return;
                 }
 
@@ -1059,16 +1177,21 @@ void NetworkService::Impl::Connection::read_payload() {
                         }
                         return;
                     }
+                    if (self->match_spawn_tick_ &&
+                        static_cast<double>(self->owner_->simulation_.tick() - *self->match_spawn_tick_) *
+                            self->owner_->simulation_.fixed_delta_seconds() > 0.5) {
+                        self->movement_detector_->expire_spawn();
+                        self->match_spawn_tick_.reset();
+                    }
                     const MovementAnomaly anomaly =
                         self->movement_detector_->observe(
                             *movement, SteadyClock::now());
                     if (anomaly != MovementAnomaly::none) {
-                        const auto player_id = self->player_id_;
-                        self->close();
                         const auto signal = movement_rule_signal(anomaly);
-                        if (signal && player_id) {
-                            self->owner_->report_rule_signal(*player_id, *signal, self->evidence_session_);
+                        if (signal) {
+                            self->close_with_observation(*signal);
                         } else {
+                            self->close();
                             self->owner_->config_.on_error(service_error());
                         }
                         return;
@@ -1079,23 +1202,29 @@ void NetworkService::Impl::Connection::read_payload() {
                             Vec2{movement->x, movement->y}, movement->sequence,
                             static_cast<std::uint16_t>(std::lround(movement->aim_angle_radians *
                                 (32768.0 / std::numbers::pi))))) {
-                        const auto player_id = self->player_id_;
-                        self->close();
-                        if (player_id) {
-                            self->owner_->report_rule_signal(
-                                *player_id, RuleSignal::movement_intent_queue_full, self->evidence_session_);
-                        }
+                        self->close_with_observation(RuleSignal::movement_intent_queue_full);
                         return;
                     }
                 }
                 if (fire) {
+                    const auto shooter = *self->player_id_;
                     const auto result = self->owner_->combat_.fire(FireIntent{
-                        *self->player_id_, fire->aim_angle_radians, fire->tick_reference});
+                        shooter, fire->aim_angle_radians, fire->tick_reference},
+                        self->owner_->restricted_players_.contains(shooter));
                     if (result.rejection != FireRejection::none) {
                         self->send_reject(fire_reject_reason(result.rejection));
                     } else if (result.result.hit_player_id && result.result.applied_damage != 0) {
                         self->owner_->publish_hit(*self->player_id_, *result.result.hit_player_id,
                             static_cast<std::uint16_t>(result.result.applied_damage));
+                        if (result.result.killed && self->owner_->simulation_.deathmatch_enabled()) {
+                            const auto victim = *result.result.hit_player_id;
+                            const auto tick = self->owner_->simulation_.tick();
+                            self->owner_->publish_match_event(net::kill_payload(shooter, victim, tick));
+                            self->owner_->publish_match_event(net::life_payload(net::LifeEvent::death, victim, tick));
+                            if (self->owner_->simulation_.match_phase() == MatchPhase::intermission) {
+                                self->owner_->publish_round_result();
+                            }
+                        }
                     }
                 }
                 self->read_header();

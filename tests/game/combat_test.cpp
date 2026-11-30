@@ -133,5 +133,18 @@ TEST_F(CombatTest, MissConsumesCooldownAndOtherPlayerCanFireIndependently) {
     EXPECT_EQ(combat.fire({1, 0, 6}).result.hit_player_id, 2U);
 }
 
+TEST_F(CombatTest, RestrictedPlayerWaitsTwiceTheNormalFireCooldown) {
+    ASSERT_EQ(combat.fire({1, std::numbers::pi, 0}, true).rejection, FireRejection::none);
+    for (int i = 0; i < 6; ++i) {
+        ASSERT_EQ(world.step({}), SimulationError::none);
+    }
+    EXPECT_EQ(combat.fire({1, 0, 6}, true).rejection, FireRejection::rate_limited);
+    EXPECT_EQ(combat.fire({2, 0, 6}).rejection, FireRejection::none);
+    for (int i = 0; i < 6; ++i) {
+        ASSERT_EQ(world.step({}), SimulationError::none);
+    }
+    EXPECT_EQ(combat.fire({1, 0, 12}, true).result.hit_player_id, 2U);
+}
+
 }  // namespace
 }  // namespace aegisguard

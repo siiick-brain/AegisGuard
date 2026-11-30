@@ -23,8 +23,10 @@
 #include <system_error>
 #include <vector>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <csignal>
 #include <cstdint>
 #include <cstdlib>
@@ -32,7 +34,9 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <numbers>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -402,11 +406,24 @@ void provision_demo_players(const aegisguard::ServerConfig& config,
 
     std::size_t i = 0;
     bool created = false;
+    std::set<std::pair<double, double>> match_spawns;
     try {
         for (; i < config.demo_player_count; ++i) {
             created = false;
             const auto id = config.demo_player_id + i;
-            if (simulation.add_player(id, config.initial_position) != aegisguard::SimulationError::none) {
+            auto spawn = config.initial_position;
+            if (config.simulation.deathmatch) {
+                const double angle = static_cast<double>(i) * 2.0 * std::numbers::pi /
+                    static_cast<double>(config.demo_player_count);
+                const double width = config.simulation.world_width;
+                const double height = config.simulation.world_height;
+                spawn = {width * 0.5 + std::min(5.0, width * 0.25) * std::cos(angle),
+                         height * 0.5 + std::min(5.0, height * 0.25) * std::sin(angle)};
+                if (!match_spawns.emplace(spawn.x, spawn.y).second) {
+                    throw std::invalid_argument("deathmatch requires distinct demo spawn locations");
+                }
+            }
+            if (simulation.add_player(id, spawn) != aegisguard::SimulationError::none) {
                 throw std::invalid_argument("configured demo player is invalid");
             }
             const auto issued = sessions.issue(id, aegisguard::SessionStore::Duration{3600000},
