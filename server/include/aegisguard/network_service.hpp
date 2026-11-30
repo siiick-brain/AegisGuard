@@ -10,6 +10,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -18,6 +19,16 @@
 #include <system_error>
 
 namespace aegisguard {
+
+// Work time per tick, from timer wake to snapshot publication, since start.
+// Percentiles use 50 microsecond buckets so they carry that resolution.
+struct TickTiming {
+    std::uint64_t ticks{};
+    std::uint64_t overruns{};
+    double p50_ms{};
+    double p95_ms{};
+    double p99_ms{};
+};
 
 struct NetworkServiceConfig {
     asio::ip::tcp::endpoint endpoint{
@@ -65,6 +76,7 @@ public:
     void stop();
     [[nodiscard]] asio::ip::tcp::endpoint local_endpoint() const;
     [[nodiscard]] std::uint64_t slow_client_drops() const noexcept;
+    [[nodiscard]] TickTiming tick_timing() const noexcept;
 
 private:
     class Impl;

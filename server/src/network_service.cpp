@@ -338,6 +338,43 @@ public:
         return slow_client_drops_.load(std::memory_order_relaxed);
     }
 
+    void record_tick(SteadyClock::duration work) noexcept {
+        const auto micros = std::chrono::duration_cast<std::chrono::microseconds>(work).count();
+        const auto bucket = std::min<std::size_t>(
+            static_cast<std::size_t>(std::max<std::int64_t>(micros, 0)) / kTickBucketMicros,
+            kTickBuckets - 1);
+        tick_buckets_[bucket].fetch_add(1, std::memory_order_relaxed);
+        if (work > tick_interval_) {
+            tick_overruns_.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+
+    [[nodiscard]] TickTiming tick_timing() const noexcept {
+        std::array<std::uint64_t, kTickBuckets> counts{};
+        TickTiming timing;
+        for (std::size_t i = 0; i < kTickBuckets; ++i) {
+            counts[i] = tick_buckets_[i].load(std::memory_order_relaxed);
+            timing.ticks += counts[i];
+        }
+        timing.overruns = tick_overruns_.load(std::memory_order_relaxed);
+        const auto percentile = [&](double fraction) {
+            const auto rank = static_cast<std::uint64_t>(
+                std::ceil(fraction * static_cast<double>(timing.ticks)));
+            std::uint64_t seen = 0;
+            for (std::size_t i = 0; i < kTickBuckets; ++i) {
+                seen += counts[i];
+                if (seen >= rank && seen != 0) {
+                    return static_cast<double>((i + 1) * kTickBucketMicros) / 1000.0;
+                }
+            }
+            return 0.0;
+        };
+        timing.p50_ms = percentile(0.50);
+        timing.p95_ms = percentile(0.95);
+        timing.p99_ms = percentile(0.99);
+        return timing;
+    }
+
 private:
     friend class Connection;
 
@@ -440,6 +477,7 @@ private:
 
                 self->publish_match_tick(previous_phase);
                 self->publish_snapshots(now);
+                self->record_tick(SteadyClock::now() - now);
                 self->next_tick_ += self->tick_interval_;
                 const auto tick_now = SteadyClock::now();
                 if (self->next_tick_ <= tick_now) {
@@ -663,6 +701,12 @@ private:
     SteadyClock::time_point next_tick_{};
     SteadyClock::time_point next_snapshot_{};
     std::atomic_uint64_t slow_client_drops_{};
+    // Upper bucket edge is reported, so percentiles round up to 50 us. The last
+    // bucket also holds every tick slower than 50 ms.
+    static constexpr std::size_t kTickBucketMicros = 50;
+    static constexpr std::size_t kTickBuckets = 1000;
+    std::array<std::atomic_uint64_t, kTickBuckets> tick_buckets_{};
+    std::atomic_uint64_t tick_overruns_{};
     std::set<std::shared_ptr<Connection>> connections_;
     std::map<std::uint64_t, std::weak_ptr<Connection>> active_players_;
     std::map<std::uint64_t, IntentQueue> intents_by_player_;
@@ -1262,6 +1306,10 @@ asio::ip::tcp::endpoint NetworkService::local_endpoint() const {
 
 std::uint64_t NetworkService::slow_client_drops() const noexcept {
     return impl_->slow_client_drops();
+}
+
+TickTiming NetworkService::tick_timing() const noexcept {
+    return impl_->tick_timing();
 }
 
 }  // namespace aegisguard

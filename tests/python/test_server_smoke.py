@@ -356,9 +356,17 @@ class ServerSmokeTests(unittest.TestCase):
                     admin_port, ca_cert, "/metrics", admin_cert, admin_key
                 )
                 self.assertEqual(metrics_status, 200)
-                self.assertEqual(
-                    metrics_body, b"aegisguard_up 1\naegisguard_slow_client_drops 0\n"
+                self.assertTrue(metrics_body.startswith(
+                    b"aegisguard_up 1\naegisguard_slow_client_drops 0\n"))
+                samples = dict(
+                    line.rsplit(" ", 1) for line in metrics_body.decode("ascii").splitlines()
                 )
+                self.assertGreater(int(samples["aegisguard_ticks"]), 0)
+                self.assertGreaterEqual(int(samples["aegisguard_tick_overruns"]), 0)
+                quantiles = [float(samples[f'aegisguard_tick_work_ms{{quantile="{q}"}}'])
+                             for q in ("0.5", "0.95", "0.99")]
+                self.assertGreater(quantiles[0], 0.0)
+                self.assertEqual(quantiles, sorted(quantiles))
 
                 token = bytes.fromhex(token_path.read_text(encoding="ascii").strip())
                 self.assertEqual(len(token), 32)

@@ -521,9 +521,16 @@ private:
                 respond("401 Unauthorized", "text/plain",
                         "client certificate required\n");
             } else {
+                const auto timing = game_service_.tick_timing();
                 respond("200 OK", "text/plain; version=0.0.4",
                         "aegisguard_up 1\naegisguard_slow_client_drops " +
-                        std::to_string(game_service_.slow_client_drops()) + "\n");
+                        std::to_string(game_service_.slow_client_drops()) +
+                        "\naegisguard_ticks " + std::to_string(timing.ticks) +
+                        "\naegisguard_tick_overruns " + std::to_string(timing.overruns) +
+                        "\naegisguard_tick_work_ms{quantile=\"0.5\"} " + std::to_string(timing.p50_ms) +
+                        "\naegisguard_tick_work_ms{quantile=\"0.95\"} " + std::to_string(timing.p95_ms) +
+                        "\naegisguard_tick_work_ms{quantile=\"0.99\"} " + std::to_string(timing.p99_ms) +
+                        "\n");
             }
         } else {
             respond("404 Not Found", "application/json", "{\"error\":\"not found\"}\n");
@@ -686,9 +693,19 @@ int main(int argc, char** argv) {
                 "error", "network_service_error", error.message());
         };
         network_config.on_detection = [](const aegisguard::RuleFinding& finding) {
+            // The evaluator joins these key=value fields to simulator labels by player.
+            constexpr std::array<std::string_view, 4> actions{
+                "observe", "review", "throttle", "disconnect"};
+            const auto action = [&](aegisguard::RecommendedAction value) {
+                return std::string(actions[static_cast<std::size_t>(value)]);
+            };
             aegisguard::write_json_log(
                 "warning", "rule_detection",
-                aegisguard::rule_signal_description(finding.signal));
+                "rule=" + std::string(aegisguard::rule_signal_id(finding.signal)) +
+                    " player=" + std::to_string(finding.player_id) +
+                    " tick=" + std::to_string(finding.tick) +
+                    " recommended=" + action(finding.recommended_action) +
+                    " applied=" + action(finding.applied_action));
         };
 
         if (!config.evidence_log_path.empty()) {
