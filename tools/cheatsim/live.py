@@ -58,6 +58,8 @@ class Plan:
     loss_percent: float = 0.0
     duration_s: float = 6.0
     cheat_start_s: float = 1.0
+    # Deathmatch bots walk toward the nearest player and only fire when aligned.
+    hunt: bool = False
 
     def __post_init__(self) -> None:
         if self.cheat != "off" and (self.cheat not in STRENGTH or self.preset not in PRESETS):
@@ -225,13 +227,16 @@ class Bot:
         me = players.get(self.plan.player_id)
         if me is None:
             return []
-        if math.dist(me, self.waypoint) < 2.0:
-            self.waypoint = self.pick_waypoint()
-        heading = angle_to(me, self.waypoint)
-        move = (int(1000 * math.cos(heading)), int(1000 * math.sin(heading)))
-
         others = {pid: pos for pid, pos in players.items() if pid != self.plan.player_id}
         nearest = min(others, key=lambda pid: math.dist(me, others[pid]), default=None)
+        if self.plan.hunt and nearest is not None:
+            self.waypoint = others[nearest]
+        elif math.dist(me, self.waypoint) < 2.0:
+            self.waypoint = self.pick_waypoint()
+        heading = angle_to(me, self.waypoint)
+        close = self.plan.hunt and nearest is not None and math.dist(me, others[nearest]) < 6.0
+        move = (0, 0) if close else (int(1000 * math.cos(heading)), int(1000 * math.sin(heading)))
+
         if nearest is not None and math.dist(me, others[nearest]) < 25.0:
             if nearest != self.target:
                 self.target, self.acquired_at = nearest, elapsed
@@ -256,7 +261,7 @@ class Bot:
         fire = False
         if self.target is not None:
             error = abs(wrap(angle_to(me, others[self.target]) - self.yaw))
-            aligned = error < 0.08
+            aligned = error < (0.03 if self.plan.hunt else 0.08)
             self.aligned_ticks = self.aligned_ticks + 1 if aligned else 0
             if cheating and self.plan.cheat == "triggerbot":
                 fire = aligned and self.aligned_ticks > strength and elapsed - self.last_fire > 0.12

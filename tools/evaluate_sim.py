@@ -9,6 +9,7 @@ import re
 import socket
 import ssl
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -156,7 +157,7 @@ def metrics(port: int, certs: dict[str, Path]) -> dict[str, float]:
 class Lab:
     """One server process with N demo players in a throwaway directory."""
 
-    def __init__(self, binary: Path, players: int, cohort: str) -> None:
+    def __init__(self, binary: Path, players: int, cohort: str, extra: dict[str, Any] | None = None) -> None:
         self.binary, self.players, self.cohort = binary, players, cohort
         self.directory = Path(tempfile.mkdtemp(prefix="aegisguard-eval-"))
         self.certs = certificates(self.directory)
@@ -174,6 +175,7 @@ class Lab:
             "ip_rate_capacity": 32.0 * players, "ip_rate_per_second": 90.0 * players,
             "evidence_log_path": str(self.directory / "evidence.log"),
             "evidence_checkpoint_path": str(self.directory / "evidence.checkpoint"),
+            **(extra or {}),
         }
         (self.directory / "server.json").write_text(json.dumps(config), encoding="utf-8")
         self.process: subprocess.Popen[bytes] | None = None
@@ -234,6 +236,74 @@ def run_cohort(binary: Path, cohort: str, plans: list[dict[str, Any]], scale: bo
             "evidence_records": lab.evidence_records(), "detection_lines": len(detections)}
 
 
+def run_godot(godot: Path, lab: Lab, port: int, mode: str, timeout: float) -> tuple[int | None, list[str]]:
+    config = lab.directory / "client.cfg"
+    settings = [
+        "[server]", 'host="127.0.0.1"', 'tls_hostname="localhost"', f"port={port}",
+        f"player_id={FIRST_PLAYER}", f'ca_path="{lab.certs["ca.pem"].as_posix()}"',
+        f'token_file="{lab.token_file(0).as_posix()}"',
+    ]
+    config.write_text("\n".join(settings) + "\n", encoding="utf-8")
+    command = [str(godot), "--headless", "--path", str(ROOT / "client"), "--", mode, "--config", str(config)]
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
+        return done.returncode, (done.stdout + done.stderr).splitlines()
+    except subprocess.TimeoutExpired as expired:
+        output = (expired.stdout or b"").decode() if isinstance(expired.stdout, bytes) else (expired.stdout or "")
+        return None, output.splitlines()
+
+
+def bots_in_background(lab: Lab, plans: list[dict[str, Any]], first: int) -> threading.Thread:
+    sessions = [Plan(token_file=lab.token_file(first + i), player_id=FIRST_PLAYER + first + i, **plan)
+                for i, plan in enumerate(plans)]
+
+    def run() -> None:
+        with ThreadPoolExecutor(len(sessions)) as pool:
+            list(pool.map(lambda p: run_session(p, "127.0.0.1", lab.port, lab.certs["ca.pem"]), sessions))
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    return thread
+
+
+def reconciliation(binary: Path, godot: Path, delay_ms: int, loss_percent: float, seed: int) -> dict[str, Any]:
+    with Lab(binary, 2, f"t7-{delay_ms}-{loss_percent}") as lab:
+        proxy_port = free_port()
+        proxy = subprocess.Popen([sys.executable, "-m", "tools.cheatsim.netem", "--listen-port", str(proxy_port),
+                                  "--target-port", str(lab.port), "--delay-ms", str(delay_ms),
+                                  "--loss-percent", str(loss_percent), "--seed", str(seed)], cwd=ROOT)
+        try:
+            time.sleep(1.0)
+            bots = bots_in_background(lab, [{"run_id": f"t7-peer-{seed}", "seed": seed, "duration_s": 40.0}], 1)
+            code, lines = run_godot(godot, lab, proxy_port, "--smoke", 60)
+            bots.join(timeout=45)
+        finally:
+            proxy.terminate()
+            proxy.wait(timeout=5)
+    corrections = [float(m[1]) for m in (re.search(r"correction=([0-9.]+)", line) for line in lines) if m]
+    return {"delay_ms_each_direction": delay_ms, "loss_percent": loss_percent, "exit_code": code,
+            "snapshots": len(corrections),
+            "correction_p50": percentile(corrections, 50) if corrections else None,
+            "correction_p95": percentile(corrections, 95) if corrections else None,
+            "correction_max": max(corrections, default=None),
+            "result_line": next((line for line in lines if line.startswith("result=")), None)}
+
+
+def deathmatch(binary: Path, godot: Path, seed: int) -> dict[str, Any]:
+    with Lab(binary, 4, "t6", {"deathmatch": True}) as lab:
+        bots = bots_in_background(lab, [
+            {"run_id": f"t6-bot-{i}", "seed": seed + i, "duration_s": 125.0, "hunt": True} for i in range(3)
+        ], 1)
+        started = time.monotonic()
+        code, lines = run_godot(godot, lab, lab.port, "--match", 125)
+        elapsed = time.monotonic() - started
+        bots.join(timeout=130)
+    rounds = [line for line in lines if line.startswith("round_end ")]
+    return {"exit_code": code, "seconds": round(elapsed, 1), "round_rows": rounds,
+            "result_line": next((line for line in lines if line.startswith("result=")), None),
+            "detections": [(d["player_id"], d["rule"], d["level"]) for d in lab.detections()]}
+
+
 def cheat_plans(evaluation: list[int]) -> list[tuple[str, list[dict[str, Any]]]]:
     cohorts = []
     for cheat in CHEATS:
@@ -286,10 +356,27 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=ROOT / "artifacts/eval")
     parser.add_argument("--legitimate-runs", type=int, default=208)
     parser.add_argument("--parallel", type=int, default=4)
-    parser.add_argument("--only", choices=("cheats", "legitimate", "scale"), action="append")
+    parser.add_argument("--only", choices=("cheats", "legitimate", "scale", "game", "reconciliation"),
+                        action="append")
+    parser.add_argument("--godot", type=Path, help="pinned Godot console executable for T6 and T7")
     options = parser.parse_args()
     binary = options.build_dir / "server" / ("aegisguard_server.exe" if os.name == "nt" else "aegisguard_server")
     selected = set(options.only or ("cheats", "legitimate", "scale"))
+    if selected & {"game", "reconciliation"}:
+        if not options.godot:
+            parser.error("T6 and T7 need --godot")
+        options.output.mkdir(parents=True, exist_ok=True)
+        client: dict[str, Any] = {}
+        if "reconciliation" in selected:
+            # T7 latency is applied to each direction, so 100 ms is about a 200 ms round trip.
+            client["t7"] = [reconciliation(binary, options.godot, 100, loss, seeds()[0]) for loss in (0.0, 2.0)]
+        if "game" in selected:
+            client["t6"] = deathmatch(binary, options.godot, seeds()[0])
+        (options.output / "client.json").write_text(json.dumps(client, indent=2), encoding="utf-8")
+        print(json.dumps(client)[:2000])
+        selected -= {"game", "reconciliation"}
+        if not selected:
+            return
     evaluation = seeds()
     options.output.mkdir(parents=True, exist_ok=True)
     lock = threading.Lock()
