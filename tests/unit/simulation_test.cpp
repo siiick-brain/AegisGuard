@@ -265,6 +265,23 @@ TEST(SimulationTest, RespawnsEliminatedPlayerAtItsServerOwnedSpawnPoint) {
     EXPECT_DOUBLE_EQ(simulation.player(2)->position.y, 10.0);
 }
 
+TEST(SimulationTest, ReportsRespawnOutsideDeathmatchSoTheListenerRebasesMovement) {
+    SimulationConfig config;
+    config.weapon_damage = 100;
+    config.respawn_delay_ticks = 1;
+    Simulation simulation(config);
+    ASSERT_EQ(simulation.add_player(1, {10.0, 10.0}), SimulationError::none);
+    ASSERT_EQ(simulation.add_player(2, {15.0, 10.0}), SimulationError::none);
+    ASSERT_TRUE(simulation.fire(FireIntent{1, 0.0, 0}).killed);
+
+    ASSERT_EQ(simulation.step({}), SimulationError::none);
+
+    EXPECT_EQ(simulation.match_respawned(), (std::vector<std::uint64_t>{2}));
+    EXPECT_FALSE(simulation.spawn_protected(2));
+    ASSERT_EQ(simulation.step({}), SimulationError::none);
+    EXPECT_TRUE(simulation.match_respawned().empty());
+}
+
 SimulationConfig deathmatch_config() {
     SimulationConfig config;
     config.deathmatch = true;

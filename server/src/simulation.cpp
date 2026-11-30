@@ -143,8 +143,10 @@ SimulationError Simulation::step(std::span<const PlayerInput> inputs) {
         state.health = kInitialPlayerHealth;
         if (config_.deathmatch) {
             match_spawn_ticks_.insert_or_assign(state.id, tick_);
-            match_respawned_.push_back(state.id);
         }
+        // Reported in every mode so the listener rebases the movement detector
+        // after the server moves a player to its spawn point.
+        match_respawned_.push_back(state.id);
         respawn = respawn_ticks_.erase(respawn);
     }
     record_snapshot();
