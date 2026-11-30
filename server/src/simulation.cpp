@@ -21,6 +21,14 @@ bool valid_position(Vec2 position, const SimulationConfig& config) {
            position.y >= 0.0 && position.y <= config.world_height;
 }
 
+std::uint64_t duration_ticks(double seconds, double fixed_delta) {
+    const double ticks = std::ceil(seconds / fixed_delta);
+    if (ticks >= static_cast<double>(std::numeric_limits<std::uint64_t>::max())) {
+        throw std::invalid_argument("deathmatch duration exceeds the tick range");
+    }
+    return static_cast<std::uint64_t>(ticks);
+}
+
 }  // namespace
 
 Simulation::Simulation(SimulationConfig config) : config_(config) {
@@ -37,6 +45,12 @@ Simulation::Simulation(SimulationConfig config) : config_(config) {
         config_.respawn_delay_ticks == 0) {
         throw std::invalid_argument("simulation configuration must be finite and positive");
     }
+    if (config_.deathmatch) {
+        match_duration_ticks_ = duration_ticks(300, config_.fixed_delta_seconds);
+        match_intermission_ticks_ = duration_ticks(10, config_.fixed_delta_seconds);
+        match_protection_ticks_ = duration_ticks(2, config_.fixed_delta_seconds);
+        config_.respawn_delay_ticks = duration_ticks(3, config_.fixed_delta_seconds);
+    }
     record_snapshot();
 }
 
@@ -49,6 +63,9 @@ SimulationError Simulation::add_player(std::uint64_t id, Vec2 position) {
     }
     if (!valid_position(position, config_)) {
         return SimulationError::invalid_position;
+    }
+    if (config_.deathmatch && players_.size() >= 8) {
+        return SimulationError::match_full;
     }
 
     players_.emplace(id, PlayerState{id, position, {}, kInitialPlayerHealth});
@@ -78,7 +95,8 @@ SimulationError Simulation::step(std::span<const PlayerInput> inputs) {
     }
 
     for (auto& [id, state] : players_) {
-        if (state.health == 0) {
+        if (state.health == 0 || (config_.deathmatch &&
+            (match_phase_ == MatchPhase::intermission || !match_connected_.contains(id)))) {
             state.velocity = {};
             continue;
         }
@@ -105,6 +123,14 @@ SimulationError Simulation::step(std::span<const PlayerInput> inputs) {
     }
 
     ++tick_;
+    match_respawned_.clear();
+    if (config_.deathmatch) {
+        advance_match_round();
+        if (match_phase_ != MatchPhase::playing) {
+            record_snapshot();
+            return SimulationError::none;
+        }
+    }
     for (auto respawn = respawn_ticks_.begin();
          respawn != respawn_ticks_.end();) {
         if (respawn->second > tick_) {
@@ -115,6 +141,10 @@ SimulationError Simulation::step(std::span<const PlayerInput> inputs) {
         state.position = spawn_positions_.at(respawn->first);
         state.velocity = {};
         state.health = kInitialPlayerHealth;
+        if (config_.deathmatch) {
+            match_spawn_ticks_.insert_or_assign(state.id, tick_);
+            match_respawned_.push_back(state.id);
+        }
         respawn = respawn_ticks_.erase(respawn);
     }
     record_snapshot();
@@ -129,6 +159,10 @@ FireResult Simulation::fire(const FireIntent& intent) {
     if (shooter->second.health == 0) {
         return {SimulationError::player_dead, std::nullopt};
     }
+    if (config_.deathmatch && (match_phase_ != MatchPhase::playing ||
+        !match_connected_.contains(intent.player_id))) {
+        return {SimulationError::match_inactive, std::nullopt};
+    }
     if (!std::isfinite(intent.aim_angle_radians) ||
         intent.aim_angle_radians < 0.0 ||
         intent.aim_angle_radians >= 2.0 * std::numbers::pi) {
@@ -138,6 +172,10 @@ FireResult Simulation::fire(const FireIntent& intent) {
         return {SimulationError::future_fire_tick, std::nullopt};
     }
     if (tick_ - intent.tick_reference > config_.maximum_rewind_ticks) {
+        return {SimulationError::stale_fire_tick, std::nullopt};
+    }
+    if (const auto spawn = match_spawn_ticks_.find(intent.player_id);
+        spawn != match_spawn_ticks_.end() && spawn->second > intent.tick_reference) {
         return {SimulationError::stale_fire_tick, std::nullopt};
     }
 
@@ -191,6 +229,14 @@ FireResult Simulation::fire(const FireIntent& intent) {
             historical_target == snapshot->living_players.end()) {
             continue;
         }
+        if (config_.deathmatch) {
+            const auto current_spawn = match_spawn_ticks_.find(candidate_id);
+            if (!match_connected_.contains(candidate_id) || spawn_protected(candidate_id) ||
+                (current_spawn != match_spawn_ticks_.end() &&
+                 current_spawn->second > intent.tick_reference)) {
+                continue;
+            }
+        }
         const double offset_x = historical_target->second.x - origin.x;
         const double offset_y = historical_target->second.y - origin.y;
         const double along = offset_x * direction_x + offset_y * direction_y;
@@ -209,21 +255,25 @@ FireResult Simulation::fire(const FireIntent& intent) {
     }
 
     PlayerState& target = players_.at(*hit_player);
-    if (target.health <= config_.weapon_damage &&
+    const bool killed = target.health <= config_.weapon_damage;
+    if (killed &&
         tick_ > std::numeric_limits<std::uint64_t>::max() -
                     config_.respawn_delay_ticks) {
         return {SimulationError::tick_overflow, std::nullopt};
     }
     const auto applied_damage = std::min(config_.weapon_damage, target.health);
-    if (target.health <= config_.weapon_damage) {
+    if (killed) {
         target.health = 0;
         respawn_ticks_.insert_or_assign(
             *hit_player, tick_ + config_.respawn_delay_ticks);
         record_snapshot();
+        if (config_.deathmatch && ++match_scores_.at(intent.player_id) == 10) {
+            finish_match_round();
+        }
     } else {
         target.health -= config_.weapon_damage;
     }
-    return {SimulationError::none, hit_player, applied_damage};
+    return {SimulationError::none, hit_player, applied_damage, killed};
 }
 
 std::optional<PlayerState> Simulation::player(std::uint64_t id) const {
@@ -246,6 +296,88 @@ Vec2 Simulation::world_bounds() const noexcept {
     return {config_.world_width, config_.world_height};
 }
 
+void Simulation::set_match_connected(std::uint64_t id, bool connected) {
+    if (!config_.deathmatch || !players_.contains(id)) {
+        return;
+    }
+    if (!connected) {
+        match_connected_.erase(id);
+        return;
+    }
+    match_connected_.insert(id);
+    if (match_phase_ == MatchPhase::playing) {
+        match_scores_.try_emplace(id, 0);
+    }
+}
+
+bool Simulation::deathmatch_enabled() const noexcept {
+    return config_.deathmatch;
+}
+
+MatchPhase Simulation::match_phase() const noexcept {
+    return match_phase_;
+}
+
+std::uint64_t Simulation::match_phase_tick() const noexcept {
+    return match_phase_tick_;
+}
+
+std::vector<MatchScore> Simulation::match_ranking() const {
+    std::vector<MatchScore> ranking;
+    ranking.reserve(match_scores_.size());
+    for (const auto& [id, kills] : match_scores_) {
+        ranking.push_back({id, kills});
+    }
+    std::ranges::sort(ranking, [](const MatchScore& left, const MatchScore& right) {
+        return left.kills == right.kills ? left.player_id < right.player_id
+                                        : left.kills > right.kills;
+    });
+    return ranking;
+}
+
+const std::vector<std::uint64_t>& Simulation::match_respawned() const noexcept {
+    return match_respawned_;
+}
+
+bool Simulation::spawn_protected(std::uint64_t id) const noexcept {
+    const auto spawn = match_spawn_ticks_.find(id);
+    return spawn != match_spawn_ticks_.end() && tick_ - spawn->second < match_protection_ticks_;
+}
+
+void Simulation::start_match_round() {
+    match_phase_ = MatchPhase::playing;
+    match_phase_tick_ = tick_;
+    match_scores_.clear();
+    match_spawn_ticks_.clear();
+    respawn_ticks_.clear();
+    history_.clear();
+    for (auto& [id, state] : players_) {
+        state = {id, spawn_positions_.at(id), {}, kInitialPlayerHealth};
+    }
+    for (const auto id : match_connected_) {
+        match_scores_.try_emplace(id, 0);
+    }
+}
+
+void Simulation::finish_match_round() noexcept {
+    match_phase_ = MatchPhase::intermission;
+    match_phase_tick_ = tick_;
+}
+
+void Simulation::advance_match_round() {
+    if (match_phase_ == MatchPhase::intermission &&
+        tick_ - match_phase_tick_ >= match_intermission_ticks_) {
+        match_phase_ = MatchPhase::waiting;
+        match_phase_tick_ = tick_;
+    }
+    if (match_phase_ == MatchPhase::waiting && match_connected_.size() >= 2) {
+        start_match_round();
+    } else if (match_phase_ == MatchPhase::playing &&
+               tick_ - match_phase_tick_ >= match_duration_ticks_) {
+        finish_match_round();
+    }
+}
+
 AimGeometry Simulation::aim_geometry(std::uint64_t player_id, double yaw) const noexcept {
     const auto shooter = players_.find(player_id);
     if (shooter == players_.end() || shooter->second.health == 0 || !std::isfinite(yaw)) {
@@ -258,7 +390,8 @@ AimGeometry Simulation::aim_geometry(std::uint64_t player_id, double yaw) const 
     double nearest = std::numeric_limits<double>::infinity();
     AimGeometry result;
     for (const auto& [id, target] : players_) {
-        if (id == player_id || target.health == 0) {
+        if (id == player_id || target.health == 0 ||
+            (config_.deathmatch && (!match_connected_.contains(id) || spawn_protected(id)))) {
             continue;
         }
         const double x = target.position.x - origin.x;

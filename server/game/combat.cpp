@@ -7,7 +7,7 @@ constexpr Tick kFireCooldownTicks = 6;
 
 }  // namespace
 
-CombatResult Combat::fire(const FireIntent& intent) {
+CombatResult Combat::fire(const FireIntent& intent, bool restricted) {
     const Tick tick = simulation_.tick();
     if (intent.tick_reference > tick ||
         tick - intent.tick_reference > kCombatRewindTicks) {
@@ -24,7 +24,8 @@ CombatResult Combat::fire(const FireIntent& intent) {
         return {FireRejection::simulation, {SimulationError::player_dead, std::nullopt}};
     }
     const auto [last, inserted] = last_fired_.try_emplace(intent.player_id, tick);
-    if (!inserted && tick - last->second < kFireCooldownTicks) {
+    const Tick cooldown = restricted ? 2 * kFireCooldownTicks : kFireCooldownTicks;
+    if (!inserted && tick - last->second < cooldown) {
         return {FireRejection::rate_limited, {}};
     }
 

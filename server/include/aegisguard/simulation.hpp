@@ -4,7 +4,9 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
+#include <vector>
 
 namespace aegisguard {
 
@@ -23,6 +25,7 @@ struct SimulationConfig {
     std::uint32_t weapon_damage{25};
     std::uint64_t maximum_rewind_ticks{12};
     std::uint64_t respawn_delay_ticks{180};
+    bool deathmatch{};
 };
 
 inline constexpr std::uint32_t kInitialPlayerHealth = 100;
@@ -66,12 +69,24 @@ enum class SimulationError {
     stale_fire_tick,
     player_dead,
     spatial_failure,
+    match_full,
+    match_inactive,
+};
+
+enum class MatchPhase { waiting, playing, intermission };
+
+struct MatchScore {
+    std::uint64_t player_id{};
+    std::uint16_t kills{};
+
+    bool operator==(const MatchScore&) const = default;
 };
 
 struct FireResult {
     SimulationError error{SimulationError::none};
     std::optional<std::uint64_t> hit_player_id;
     std::uint32_t applied_damage{};
+    bool killed{};
 };
 
 class Simulation {
@@ -86,6 +101,13 @@ public:
     [[nodiscard]] double fixed_delta_seconds() const noexcept;
     [[nodiscard]] Vec2 world_bounds() const noexcept;
     [[nodiscard]] AimGeometry aim_geometry(std::uint64_t player_id, double yaw) const noexcept;
+    void set_match_connected(std::uint64_t id, bool connected);
+    [[nodiscard]] bool deathmatch_enabled() const noexcept;
+    [[nodiscard]] MatchPhase match_phase() const noexcept;
+    [[nodiscard]] std::uint64_t match_phase_tick() const noexcept;
+    [[nodiscard]] std::vector<MatchScore> match_ranking() const;
+    [[nodiscard]] const std::vector<std::uint64_t>& match_respawned() const noexcept;
+    [[nodiscard]] bool spawn_protected(std::uint64_t id) const noexcept;
 
 private:
     struct Snapshot {
@@ -99,8 +121,20 @@ private:
     std::map<std::uint64_t, std::uint64_t> respawn_ticks_;
     std::deque<Snapshot> history_;
     std::uint64_t tick_{};
+    MatchPhase match_phase_{MatchPhase::waiting};
+    std::uint64_t match_phase_tick_{};
+    std::uint64_t match_duration_ticks_{};
+    std::uint64_t match_intermission_ticks_{};
+    std::uint64_t match_protection_ticks_{};
+    std::set<std::uint64_t> match_connected_;
+    std::map<std::uint64_t, std::uint16_t> match_scores_;
+    std::map<std::uint64_t, std::uint64_t> match_spawn_ticks_;
+    std::vector<std::uint64_t> match_respawned_;
 
     void record_snapshot();
+    void start_match_round();
+    void finish_match_round() noexcept;
+    void advance_match_round();
 };
 
 }  // namespace aegisguard

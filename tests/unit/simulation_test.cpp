@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 
 namespace aegisguard {
@@ -262,6 +263,137 @@ TEST(SimulationTest, RespawnsEliminatedPlayerAtItsServerOwnedSpawnPoint) {
     EXPECT_EQ(simulation.player(2)->health, 100U);
     EXPECT_DOUBLE_EQ(simulation.player(2)->position.x, 15.0);
     EXPECT_DOUBLE_EQ(simulation.player(2)->position.y, 10.0);
+}
+
+SimulationConfig deathmatch_config() {
+    SimulationConfig config;
+    config.deathmatch = true;
+    config.fixed_delta_seconds = 1.0;
+    config.weapon_damage = kInitialPlayerHealth;
+    return config;
+}
+
+class DeathmatchTest : public testing::Test {
+protected:
+    void SetUp() override {
+        ASSERT_EQ(simulation.add_player(5, {15, 10}), SimulationError::none);
+        ASSERT_EQ(simulation.add_player(2, {10, 10}), SimulationError::none);
+        ASSERT_EQ(simulation.add_player(9, {20, 10}), SimulationError::none);
+    }
+
+    void join_two() {
+        simulation.set_match_connected(2, true);
+        simulation.set_match_connected(5, true);
+        advance(1);
+    }
+
+    void advance(int ticks) {
+        for (int i = 0; i < ticks; ++i) {
+            ASSERT_EQ(simulation.step({}), SimulationError::none);
+        }
+    }
+
+    Simulation simulation{deathmatch_config()};
+};
+
+TEST_F(DeathmatchTest, StartsOnlyWhenTwoPlayersHaveJoined) {
+    simulation.set_match_connected(2, true);
+    advance(1);
+    EXPECT_EQ(simulation.match_phase(), MatchPhase::waiting);
+    EXPECT_EQ(simulation.fire({2, 0, simulation.tick()}).error,
+              SimulationError::match_inactive);
+
+    simulation.set_match_connected(9, true);
+    advance(1);
+    ASSERT_EQ(simulation.match_phase(), MatchPhase::playing);
+    EXPECT_EQ(simulation.fire({2, 0, simulation.tick()}).hit_player_id, 9U);
+    EXPECT_EQ(simulation.player(5)->health, kInitialPlayerHealth);
+}
+
+TEST_F(DeathmatchTest, ScoresEliminationsAndRankTiesByPlayerId) {
+    join_two();
+    EXPECT_EQ(simulation.match_ranking(),
+              (std::vector<MatchScore>{{2, 0}, {5, 0}}));
+
+    const auto fire = simulation.fire({5, std::numbers::pi, simulation.tick()});
+    ASSERT_TRUE(fire.killed);
+    EXPECT_EQ(fire.hit_player_id, 2U);
+    EXPECT_EQ(simulation.match_ranking(),
+              (std::vector<MatchScore>{{5, 1}, {2, 0}}));
+}
+
+TEST_F(DeathmatchTest, DeadPlayerCannotScoreOrDamageAnyone) {
+    join_two();
+    ASSERT_TRUE(simulation.fire({2, 0, simulation.tick()}).killed);
+    EXPECT_EQ(simulation.fire({5, std::numbers::pi, simulation.tick()}).error,
+              SimulationError::player_dead);
+    EXPECT_EQ(simulation.player(2)->health, kInitialPlayerHealth);
+    EXPECT_EQ(simulation.match_ranking(),
+              (std::vector<MatchScore>{{2, 1}, {5, 0}}));
+}
+
+TEST_F(DeathmatchTest, RespawnProtectionBlocksDamageForExactlyTwoSeconds) {
+    join_two();
+    ASSERT_TRUE(simulation.fire({2, 0, simulation.tick()}).killed);
+    advance(2);
+    EXPECT_EQ(simulation.player(5)->health, 0U);
+    advance(1);
+    EXPECT_EQ(simulation.match_respawned(), (std::vector<std::uint64_t>{5}));
+    ASSERT_EQ(simulation.player(5)->health, kInitialPlayerHealth);
+    EXPECT_TRUE(simulation.spawn_protected(5));
+    EXPECT_EQ(simulation.fire({2, 0, simulation.tick()}).applied_damage, 0U);
+    advance(1);
+    EXPECT_TRUE(simulation.spawn_protected(5));
+    EXPECT_EQ(simulation.fire({2, 0, simulation.tick()}).applied_damage, 0U);
+    advance(1);
+    EXPECT_FALSE(simulation.spawn_protected(5));
+    EXPECT_TRUE(simulation.fire({2, 0, simulation.tick()}).killed);
+}
+
+TEST_F(DeathmatchTest, EndsAtTenKillsAndRestartsAfterTenSeconds) {
+    join_two();
+    for (int count = 1; count <= 10; ++count) {
+        ASSERT_TRUE(simulation.fire({2, 0, simulation.tick()}).killed);
+        if (count != 10) {
+            ASSERT_EQ(simulation.match_phase(), MatchPhase::playing);
+            advance(5);
+        }
+    }
+    ASSERT_EQ(simulation.match_phase(), MatchPhase::intermission);
+    EXPECT_EQ(simulation.match_ranking().front(), (MatchScore{2, 10}));
+    advance(9);
+    EXPECT_EQ(simulation.match_phase(), MatchPhase::intermission);
+    advance(1);
+    EXPECT_EQ(simulation.match_phase(), MatchPhase::playing);
+    EXPECT_EQ(simulation.match_ranking(),
+              (std::vector<MatchScore>{{2, 0}, {5, 0}}));
+    EXPECT_EQ(simulation.player(5)->health, kInitialPlayerHealth);
+    EXPECT_EQ(simulation.fire({2, 0, simulation.tick() - 1}).error,
+              SimulationError::stale_fire_tick);
+}
+
+TEST_F(DeathmatchTest, EndsAtThreeHundredSecondsAndWaitsForTwoOnRestart) {
+    join_two();
+    advance(299);
+    EXPECT_EQ(simulation.match_phase(), MatchPhase::playing);
+    advance(1);
+    EXPECT_EQ(simulation.match_phase(), MatchPhase::intermission);
+    simulation.set_match_connected(5, false);
+    advance(10);
+    EXPECT_EQ(simulation.match_phase(), MatchPhase::waiting);
+    simulation.set_match_connected(9, true);
+    advance(1);
+    EXPECT_EQ(simulation.match_phase(), MatchPhase::playing);
+    EXPECT_EQ(simulation.match_ranking(),
+              (std::vector<MatchScore>{{2, 0}, {9, 0}}));
+}
+
+TEST(DeathmatchConfigurationTest, RejectsMoreThanEightPlayers) {
+    Simulation simulation{deathmatch_config()};
+    for (std::uint64_t id = 1; id <= 8; ++id) {
+        ASSERT_EQ(simulation.add_player(id, {10, 10}), SimulationError::none);
+    }
+    EXPECT_EQ(simulation.add_player(9, {10, 10}), SimulationError::match_full);
 }
 
 }  // namespace
