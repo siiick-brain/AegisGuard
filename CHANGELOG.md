@@ -2,6 +2,27 @@
 
 Changes to this project are recorded here.
 
+## [0.2.0] - Unreleased
+
+### Added
+
+- Shared protocol vectors for version 4 input, snapshots and events.
+- A release workflow for archives, SBOMs and signed checksum manifests.
+  [Release verification](docs/verify.md) explains how to check each asset.
+- Architecture decisions and operating procedures for combat, TLS, evidence
+  and evaluation. The [threat model](docs/threat-model/wave-2.md) maps existing
+  controls to registered tests.
+
+### Changed
+
+- The listener accepts version 4 INPUT and rejects earlier protocol versions.
+
+### Planned
+
+- Verify live snapshot delivery, per-player throttling, combat and evidence
+  recording together in the running server.
+- Complete the Godot client, simulator evaluation and tagged signing run.
+
 ## [0.1.0] - 2026-10-26
 
 ### Added

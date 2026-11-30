@@ -1,0 +1,156 @@
+name: Assurance
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "19 3 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  authorship-and-style:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check repository authors and trailers
+        shell: bash
+        run: |
+          allowed="$(tr -d '\r\n' < .github/allowed-author)"
+          test -n "$allowed"
+          while IFS=$'\t' read -r commit name email; do
+            if [[ "$name" != siiick-brain ]] || \
+                [[ "$email" != "$allowed" && "$email" != devasoka38@gmail.com ]]; then
+              echo "Invalid author on $commit" >&2
+              exit 1
+            fi
+          done < <(git log --format='%h%x09%an%x09%ae')
+          trailers="$(git log --format='%(trailers:key=Co-authored-by)' | awk 'NF { bad=1 } END { print bad+0 }')"
+          if [[ "$trailers" != 0 ]]; then
+            echo "Unexpected co-author trailer in reachable history" >&2
+            exit 1
+          fi
+
+      - name: Check changed paths
+        if: always()
+        shell: pwsh
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if ($env:BASE_SHA -match '^[0-9a-f]{40}$' -and $env:BASE_SHA -notmatch '^0+$') {
+              $paths = @(git -c core.quotepath=false diff --name-only --diff-filter=ACMR "$env:BASE_SHA...HEAD")
+              if ($LASTEXITCODE) { exit $LASTEXITCODE }
+              $stylePaths = @($paths | Where-Object { $_ -match '\.(md|ya?ml|ps1|py|cpp|cc|cxx|h|hpp|sh|cmake)$|(^|/)(CMakeLists\.txt|Dockerfile|commit-msg)$' })
+              if ($stylePaths) { & ./scripts/check-style.ps1 -Path $stylePaths }
+          } else {
+              & ./scripts/check-style.ps1
+          }
+
+      - name: Check workflow action pins
+        if: always()
+        shell: pwsh
+        run: ./.github/workflows/check-pins.ps1
+
+  supply-chain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Scan source with Trivy
+        run: |
+          docker run --rm -v "$PWD:/workspace:ro" \
+            aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c \
+            fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 /workspace
+
+      - name: Scan history with Gitleaks
+        if: always()
+        run: |
+          docker run --rm -v "$PWD:/workspace:ro" \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/workspace \
+            zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git --log-opts=--all --redact=100 /workspace
+
+  mutation:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libasio-dev libssl-dev ninja-build
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -r requirements-dev.txt
+          printf '%s\n' "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - name: Run mutation tests
+        shell: pwsh
+        run: ./scripts/mutation-test.ps1
+      - name: Retain the mutation report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mutation-report
+          path: artifacts/mutation-report.json
+
+  simulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run simulator unit tests
+        run: |
+          if [[ ! -d tools/cheatsim/tests ]]; then
+            echo 'Simulator unit tests are pending the simulator track.'
+            exit 0
+          fi
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -r requirements-dev.txt
+          .venv/bin/python -m pytest -q tools/cheatsim/tests
+
+  client:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GODOT_IMAGE: barichello/godot-ci:4.7.2@sha256:cdcca31e9194fd59a68a63f4b1b9c3981716819c520cd6f7966c5d72ca7246bd
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Report pending client tests
+        if: hashFiles('scripts/test-client.ps1') == ''
+        run: echo 'Godot and client isolation checks are pending the client track.'
+      - name: Prepare pinned Godot runner
+        if: hashFiles('scripts/test-client.ps1') != ''
+        run: |
+          mkdir -p "$RUNNER_TEMP/godot-bin"
+          cat > "$RUNNER_TEMP/godot-bin/godot" <<'SH'
+          #!/usr/bin/env bash
+          exec docker run --rm --network none \
+            --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -w "$PWD" \
+            --entrypoint godot "$GODOT_IMAGE" "$@"
+          SH
+          chmod +x "$RUNNER_TEMP/godot-bin/godot"
+          printf '%s\n' "$RUNNER_TEMP/godot-bin" >> "$GITHUB_PATH"
+      - name: Run Godot unit and client isolation tests
+        if: hashFiles('scripts/test-client.ps1') != ''
+        shell: pwsh
+        run: ./scripts/test-client.ps1

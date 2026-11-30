@@ -1,0 +1,6 @@
+flowchart LR
+  C[Local Godot client] -->|TLS and player intent| L[Game listener]
+  L -->|Validated intent| S[Fixed-timestep simulation]
+  S -.->|Planned snapshots| C
+  F[Offline scenario fixtures] -->|Labeled observations| E[Evaluation]
+  S -.->|Planned detector evidence| E

@@ -5,6 +5,54 @@ AegisGuard is a C++20 server-side game simulation and protocol validator for aut
 [![CI](https://github.com/siiick-brain/AegisGuard/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/siiick-brain/AegisGuard/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/siiick-brain/AegisGuard/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/siiick-brain/AegisGuard/actions/workflows/codeql.yml)
 
+Gameplay recording: {{GAMEPLAY_GIF}}
+
+## Quick start
+
+Use CMake 3.25 or newer, Ninja, a C++20 compiler, standalone Asio and OpenSSL
+3.0 or newer with SSL and Crypto libraries. The initial configure fetches
+GoogleTest and RapidCheck. On MSYS2 UCRT64 install the system packages:
+
+```powershell
+pacman -S --needed mingw-w64-ucrt-x86_64-asio mingw-w64-ucrt-x86_64-openssl
+```
+
+From the repository root in PowerShell, install the Python test tools and build
+the server:
+
+```powershell
+python -m pip install -r requirements-dev.txt
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build --parallel 2
+```
+
+Run the C++ and Python test suites plus the Python linters:
+
+```powershell
+ctest --test-dir build --output-on-failure --no-tests=error
+$env:AEGISGUARD_BUILD_DIR = (Resolve-Path .\build).Path
+python -m pytest -q tests/python
+python -m ruff check .
+python -m mypy tools
+```
+
+Provision local demo certificates outside the repository and start the server:
+
+```powershell
+.\scripts\setup-demo-secrets.ps1
+.\build\server\aegisguard_server.exe --config config\demo.json
+```
+
+The demo binds to loopback. Keep the server running in that terminal. In a
+second terminal run the existing anti-cheat and simulation scenarios:
+
+```powershell
+.\scripts\run-scenarios.ps1 -BuildDirectory build
+```
+
+The scenario script runs existing CTest cases in isolated loopback fixtures.
+It does not connect a game client to the separately started server.
+
 ## Architecture
 
 ```mermaid
@@ -55,53 +103,7 @@ apply account-level penalties.
 These are engineering rules with deterministic tests. No real-player false
 positive rate or real-cheat coverage has been measured.
 
-## Quick start
-
-Use CMake 3.25 or newer, Ninja, a C++20 compiler, standalone Asio and OpenSSL
-3.0 or newer with SSL and Crypto libraries. The initial configure fetches
-GoogleTest and RapidCheck. On MSYS2 UCRT64 install the system packages:
-
-```powershell
-pacman -S --needed mingw-w64-ucrt-x86_64-asio mingw-w64-ucrt-x86_64-openssl
-```
-
-From the repository root in PowerShell, install the Python test tools and build
-the server:
-
-```powershell
-python -m pip install -r requirements-dev.txt
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
-cmake --build build --parallel 2
-```
-
-Run the C++ and Python test suites plus the Python linters:
-
-```powershell
-ctest --test-dir build --output-on-failure --no-tests=error
-$env:AEGISGUARD_BUILD_DIR = (Resolve-Path .\build).Path
-python -m pytest -q tests/python
-python -m ruff check .
-python -m mypy tools
-```
-
-Provision local demo certificates outside the repository and start the server:
-
-```powershell
-.\scripts\setup-demo-secrets.ps1
-.\build\server\aegisguard_server.exe --config config\demo.json
-```
-
-The demo binds to loopback. Keep the server running in that terminal. In a
-second terminal run the existing anti-cheat and simulation scenarios:
-
-```powershell
-.\scripts\run-scenarios.ps1 -BuildDirectory build
-```
-
-The scenario script runs existing CTest cases in isolated loopback fixtures.
-It does not connect a game client to the separately started server.
-
-### Captured scenario output
+## Scenario output
 
 Captured from `scripts/run-scenarios.ps1` on the checked-in test build:
 
@@ -116,6 +118,12 @@ Running six existing server-authority scenarios.
 100% tests passed, 0 tests failed out of 6
 Total Test time (real) =   1.32 sec
 ```
+
+## Evaluation
+
+The evaluation compares measured outcomes against the [recorded predictions](docs/expected-results.md).
+
+Measured thresholds and misses: {{MEASURE_T1_T7}}
 
 ## Spatial benchmark
 
