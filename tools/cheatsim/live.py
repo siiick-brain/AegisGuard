@@ -346,6 +346,9 @@ def run_session(plan: Plan, host: str, port: int, ca: Path) -> Result:
                 if not open_:
                     break
                 now = time.monotonic()
+                # Like Godot's default of 8 physics steps per frame, a stalled bot
+                # drops the rest of the stall instead of bursting every missed input.
+                next_send = max(next_send, now - 8 * dt)
                 if now >= next_send:
                     for data in bot.step(now - started, dt):
                         if bot.link.random() * 100 < plan.loss_percent:
