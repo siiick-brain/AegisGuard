@@ -5,7 +5,11 @@ AegisGuard is a C++20 server-side game simulation and protocol validator for aut
 [![CI](https://github.com/siiick-brain/AegisGuard/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/siiick-brain/AegisGuard/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/siiick-brain/AegisGuard/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/siiick-brain/AegisGuard/actions/workflows/codeql.yml)
 
-Gameplay recording: {{GAMEPLAY_GIF}}
+![Godot client HUD during a three-bot match](docs/images/gameplay.gif)
+
+Recorded with Godot Movie Maker from `scripts/play-demo.ps1`. The local player
+stands at its spawn, so the clip shows the HUD and kill feed while the bots
+fight off camera.
 
 ## Quick start
 
@@ -84,46 +88,71 @@ the target game before deployment.
 
 ## What it detects
 
-The detector records protocol violations. A signal does not establish cheating
-or intent. Invalid traffic is rejected under the existing protocol controls.
-The detector's applied action remains `observe`; it does not ban players or
-apply account-level penalties.
+A signal does not establish cheating or intent. Each finding goes to a
+JSON log line. When an evidence path is configured it also goes to a
+hash-chained evidence log. The log line has
+the player, tick and recommended action. The ladder is observe, review, throttle and disconnect.
+Disconnect needs six observations of one signal plus at least two of another
+inside the window, so one weak signal never reaches it. In deathmatch the server applies
+throttle as a restricted fire rate with a notice and disconnect as a kick
+with a reason code. Outside deathmatch it only records the recommendation.
+Malformed or protocol-breaking frames close the connection in every mode.
 
-| Cheat type or violation | Signal | Action |
-|---|---|---|
-| Out-of-range movement | `movement_out_of_range` | Reject frame and close connection |
-| Replayed input | `replayed_sequence` | Reject frame and close connection |
-| Excessive per-connection input rate | `movement_rate_exceeded` | Reject frame and close connection |
-| Excessive reported movement speed | `speed_exceeded` | Reject frame and close connection |
-| Teleport-sized reported displacement | `teleport_distance_exceeded` | Reject frame and close connection |
-| Excessive aim rotation rate | `aim_snap_exceeded` | Reject frame and close connection |
-| Excessive shared source-address rate | `ip_rate_exceeded` | Reject frame and close connection |
-| Full pending movement queue | `movement_intent_queue_full` | Reject frame and close connection |
-
-These are engineering rules with deterministic tests. No real-player false
-positive rate or real-cheat coverage has been measured.
+| Cheat type or violation | Signal |
+|---|---|
+| Speed beyond the movement bound | `speed_exceeded`, `claimed_position_desync` |
+| Teleport-sized displacement | `teleport_distance_exceeded` |
+| Aim snap | `aim_snap_exceeded` |
+| Aim with too little error for a human | `aim_precision_anomaly` |
+| Trigger reactions too fast and too consistent | `trigger_timing_anomaly` |
+| Position claimed outside the world | `outside_world_bounds` |
+| Client clock manipulation | `client_timestamp_anomaly` |
+| Replayed or reordered input | `replayed_sequence` |
+| Input flood | `movement_rate_exceeded`, `ip_rate_exceeded`, `movement_intent_queue_full` |
+| Out-of-range movement | `movement_out_of_range` |
 
 ## Scenario output
 
-Captured from `scripts/run-scenarios.ps1` on the checked-in test build:
+From `scripts/run-scenarios.ps1` on 2026-11-30, saved in
+[docs/demo-output.txt](docs/demo-output.txt). This run exited 1 because the
+obvious teleport was not flagged within its 6 second session.
 
 ```text
-Running six existing server-authority scenarios.
-1/6 Test  #52: NetworkServiceTest.ForgedPositionRejected ...........................   Passed    0.37 sec
-2/6 Test  #53: NetworkServiceTest.SpeedCheatRejected ...............................   Passed    0.20 sec
-3/6 Test  #54: NetworkServiceTest.TeleportCheatRejected ............................   Passed    0.22 sec
-4/6 Test  #55: NetworkServiceTest.AimSnapCheatRejected .............................   Passed    0.17 sec
-5/6 Test #113: SimulationTest.FireDamagesTheNearestServerOwnedTarget ...............   Passed    0.04 sec
-6/6 Test #117: SimulationTest.RespawnsEliminatedPlayerAtItsServerOwnedSpawnPoint ...   Passed    0.06 sec
-100% tests passed, 0 tests failed out of 6
-Total Test time (real) =   1.32 sec
+PASS normal play: highest=observe rules=claimed_position_desync
+PASS speed obvious: after 590 ms highest=disconnect rules=claimed_position_desync,speed_exceeded,teleport_distance_exceeded
+FAIL teleport obvious: not flagged highest=none rules=none
+PASS aim_snap obvious: after 338 ms highest=throttle rules=aim_snap_exceeded,claimed_position_desync
+PASS flood obvious: after 166 ms highest=disconnect rules=aim_snap_exceeded,ip_rate_exceeded,movement_rate_exceeded
+PASS wall_clip obvious: after 55 ms highest=throttle rules=teleport_distance_exceeded
+MISS aimbot obvious: not flagged highest=none rules=none
+MISS triggerbot obvious: not flagged highest=none rules=none
+PASS clock_jump obvious: after 12 ms highest=throttle rules=client_timestamp_anomaly
+PASS replay obvious: after 130 ms highest=disconnect rules=aim_snap_exceeded,replayed_sequence,speed_exceeded
+T1 cheats not flagged at review within 5 s: 1
 ```
 
 ## Evaluation
 
-The evaluation compares measured outcomes against the [recorded predictions](docs/expected-results.md).
+Lab results from a protocol-level simulator on one machine, not real-player
+accuracy. Details, method and every miss are in
+[docs/evaluation.md](docs/evaluation.md). Predictions were committed first in
+[docs/expected-results.md](docs/expected-results.md).
 
-Measured thresholds and misses: {{MEASURE_T1_T7}}
+| Threshold | Result |
+|---|---|
+| T1 obvious speed, teleport, aim snap and flood flagged within 5 s | Met, 10 of 10 each |
+| T2 legitimate runs restricted | Missed, 13 of 208 (6.25 percent) against 1 percent |
+| T2 legitimate runs kicked | Met, 0 of 208 |
+| T3 subtle cheats | Teleport, aim snap, aimbot, triggerbot and clock jump missed in some runs |
+| T4 single weak signal reaching disconnect | Met, 0 runs |
+| T5 tick p99 at 16 clients | Met, 3.75 ms. 9.10 ms at 32 and 33.45 ms at 64 |
+| T6 headless round with three bots | Met, round ended after 69.8 s with matching scores |
+| T7 correction p95 at 100 ms each way | Met, 0.167 units at 0 and 2 percent loss |
+
+![Detection rate per cheat and preset](docs/images/detection-rates.svg)
+
+The dedicated aim precision and trigger timing rules fired in none of the 270
+cheat runs, so aimbots are effectively undetected in this build.
 
 ## Spatial benchmark
 
@@ -149,24 +178,24 @@ microbenchmark, not a game-server performance claim.
 - Demo credentials and keys are stored outside the repository with
   user-restricted permissions.
 
-The service has no production credential issuance, certificate rotation,
-player provisioning or state replication. The detector is observe-only and
-has not been calibrated on real gameplay. Do not expose the current service to
-public traffic.
+There is no production credential issuance or certificate rotation. Thresholds
+have not been calibrated on real gameplay and the T2 false-positive limit was
+missed in the lab. Do not expose the service to public traffic. A ZAP baseline
+of the admin endpoint reported 0 FAIL after two fixes, recorded in
+[docs/security/zap-baseline.md](docs/security/zap-baseline.md).
 
 ## Testing
 
-The latest recorded complete local CTest run passed 125 of 125 tests. Python
-discovery passed 28 tests and two subtests. A fresh coverage build passed the
-same 125 CTest tests and measured 91.5% line coverage, 81.0% branch coverage
-and 97.5% function coverage for the defined core-source scope. The required
-line and branch thresholds are 90% and 80%.
+On 2026-11-30 CTest passed 190 of 190 entries, including the Python suite of
+32 tests. The simulator and evaluator suite passed 18 tests. The Godot client
+passed 5 GUT tests with 74 asserts plus the keyword, structure and export
+checks in `scripts/test-client.ps1`. Coverage was last measured before the
+wave two merges at 91.5 percent of lines and 81.0 percent of branches for the
+core sources and has not been re-measured since.
 
-Reproduce the coverage run with the steps in
-[the coverage report](docs/testing/COVERAGE_REPORT.md). For fuzz and sanitizer
-status see the [release acceptance checklist](docs/testing/RELEASE_ACCEPTANCE.md).
-The local scenario command above exercises six existing anti-cheat and
-server-simulation cases.
+Reproduce coverage with [the coverage report](docs/testing/COVERAGE_REPORT.md).
+For fuzz and sanitizer status see the
+[release acceptance checklist](docs/testing/RELEASE_ACCEPTANCE.md).
 
 ## Project layout
 
@@ -178,7 +207,10 @@ server-simulation cases.
 | `tests/property` | Property-based tests |
 | `tests/fuzz` | Fuzz targets and regression inputs |
 | `tests/python` | Python utility and server smoke tests |
-| `tools` | Offline movement evaluation and benchmark utilities |
+| `server/game`, `server/net`, `server/ratelimit` | Combat, evidence log, replication and per-player limits |
+| `client` | Godot 4 client, GUT tests and vendored GUT |
+| `tools/cheatsim` | Protocol-level bots, cheat presets and the delay proxy |
+| `tools` | Evaluation, scenarios, demo, ZAP runner and benchmark utilities |
 | `benchmarks/results` | Captured benchmark inputs and graph |
 | `docs` | Architecture, protocol, security and test documentation |
 | `scripts` | Local provisioning, style and scenario checks |
@@ -187,21 +219,14 @@ server-simulation cases.
 
 ### Planned
 
-- Integrate with a specific game's server loop, player lifecycle and replication path.
-- Match movement, combat, collision, respawn and match rules to the target game.
-- Add outbound state replication and client-facing acknowledgments through the
-  selected game's existing network protocol.
-- Define production credential issuance and certificate provisioning plus
-  rotation before any public deployment.
-- Evaluate detection thresholds against representative, consented gameplay data.
-- Verify load, soak, recovery, sanitizer, fuzzing and container security checks
-  on supported release environments.
-- Define telemetry retention and deletion controls before collecting persistent
-  player data.
+- Fix the T2 miss: bursts from jittered clients trip the queue and rate rules.
+- Detect client-side aimbots, which the precision rule cannot see today.
+- Integrate with a specific game's player lifecycle and production network.
+- Define production credential issuance plus certificate provisioning and rotation.
+- Evaluate thresholds on representative, consented gameplay data.
+- Define telemetry retention and deletion before collecting persistent player data.
 
-The detailed list is in the [roadmap](docs/roadmap.md). Server-side health and
-hit validation are implemented; connecting those systems to a specific game
-remains planned.
+The detailed list is in the [roadmap](docs/roadmap.md).
 
 ## License
 
