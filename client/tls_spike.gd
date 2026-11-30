@@ -20,8 +20,14 @@ func _probe() -> int:
 	if credential.size() != 32:
 		return _fail("Expected a 32-byte development credential")
 
+	var config := ConfigFile.new()
+	if config.load("res://client_config.cfg") != OK:
+		return _fail("Could not load the loopback configuration")
+	var host := str(config.get_value("server", "host", ""))
+	if host != "127.0.0.1":
+		return _fail("The TLS probe requires the configured IPv4 loopback host")
 	var tcp := StreamPeerTCP.new()
-	var error := tcp.connect_to_host("127.0.0.1", port)
+	var error := tcp.connect_to_host(host, port)
 	if error != OK:
 		return _fail("TCP connect error %d" % error)
 	var deadline := Time.get_ticks_msec() + 3000

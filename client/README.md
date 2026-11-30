@@ -30,3 +30,18 @@ A headless smoke runs with `--smoke` after `--`. Start a second authenticated
 client first. The smoke waits for 200 snapshots and checks for both a second
 player and a server-confirmed change in the local position. It prints the
 correction magnitude for each received snapshot.
+
+Run the unit and isolation checks through the repository test entry point.
+Use the pinned Godot executable when the command is absent from PATH.
+
+```powershell
+./scripts/test-client.ps1 -GodotPath C:/local/godot.exe
+```
+
+Pass an integration configuration with the second player already connected
+for the headless smoke. Use the generated constants when testing before the
+fixture is copied to the client.
+
+```powershell
+./scripts/test-client.ps1 -GodotPath C:/local/godot.exe -IntegrationConfig C:/local/aegisguard-client.cfg -Constants C:/local/sim_constants.json
+```

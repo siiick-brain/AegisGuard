@@ -10,6 +10,13 @@ const MAX_IN_FLIGHT := 12
 const INPUT_INTERVAL_US := 18500
 const STATE_TIMEOUT_MS := 6000
 const IDLE_TIMEOUT_MS := 6000
+const TRANSITIONS := {
+	"idle": ["connecting", "error"],
+	"connecting": ["authenticating", "error"],
+	"authenticating": ["connected", "error"],
+	"connected": ["error"],
+	"error": ["error", "connecting"],
+}
 
 var state := "idle"
 var player_id := 0
@@ -248,6 +255,13 @@ func _fail(reason: String) -> void:
 	_set_state("error", reason)
 
 
+static func allows_transition(current: String, next: String) -> bool:
+	return TRANSITIONS.has(current) and next in TRANSITIONS[current]
+
+
 func _set_state(value: String, reason := "") -> void:
+	if not allows_transition(state, value):
+		push_error("Invalid client connection state transition")
+		return
 	state = value
 	state_changed.emit(value, reason)

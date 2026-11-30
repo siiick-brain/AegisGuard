@@ -3,6 +3,7 @@ extends Node3D
 const Wire = preload("res://wire.gd")
 const Prediction = preload("res://prediction.gd")
 const PlayerInput = preload("res://player_input.gd")
+const Scoreboard = preload("res://scoreboard.gd")
 
 @onready var network := $Network
 @onready var local: Node3D = $LocalPlayer
@@ -19,10 +20,8 @@ var _health := 0
 var _fire := false
 var _connected_at := 0
 var _hits_until := 0
-var _feed: Array[String] = []
-var _scores: Dictionary = {}
+var _scoreboard := Scoreboard.new()
 var _names: Array[int] = []
-var _ranking := ""
 var _restriction := ""
 var _problem := ""
 var _snapshots := 0
@@ -105,9 +104,7 @@ func _on_state(value: String, reason: String) -> void:
 		_fire = false
 		world.clear()
 		_names.clear()
-		_scores.clear()
-		_feed.clear()
-		_ranking = ""
+		_scoreboard.reset()
 		_restriction = ""
 		_problem = ""
 	elif value == "connected":
@@ -151,24 +148,16 @@ func _on_event(frame: PackedByteArray) -> void:
 			if Wire.read_uint(frame, 15, 8) == network.player_id:
 				_hits_until = Time.get_ticks_msec() + 220
 		2:
-			var killer := Wire.read_uint(frame, 15, 8)
-			var victim := Wire.read_uint(frame, 23, 8)
-			_scores[killer] = int(_scores.get(killer, 0)) + 1
-			_feed.push_front("%d eliminated %d" % [killer, victim])
-			if _feed.size() > 5:
-				_feed.pop_back()
+			_scoreboard.kill(Wire.read_uint(frame, 15, 8), Wire.read_uint(frame, 23, 8))
 		5:
-			_scores.clear()
-			_feed.clear()
-			_ranking = ""
+			_scoreboard.reset()
 		6:
-			var rows: Array[String] = ["Round complete"]
+			var rows: Array[Dictionary] = []
 			for i in range(frame[23]):
 				var offset := 24 + i * 10
-				rows.append("%d. Player %d   %d" % [i + 1, Wire.read_uint(frame, offset, 8),
-					Wire.read_uint(frame, offset + 8, 2)])
-			_ranking = "
-".join(rows)
+				rows.append({"id": Wire.read_uint(frame, offset, 8),
+					"score": Wire.read_uint(frame, offset + 8, 2)})
+			_scoreboard.finish(rows)
 		7:
 			_problem = "Intent rejected (%d)" % Wire.read_uint(frame, 15, 2)
 		8:
@@ -185,7 +174,7 @@ func _draw_hud(now: int) -> void:
 	var rows: Array[String] = []
 	for id in _names:
 		if Input.is_physical_key_pressed(KEY_TAB):
-			rows.append("Player %d   %d" % [id, int(_scores.get(id, 0))])
+			rows.append("Player %d   %d" % [id, _scoreboard.score(id)])
 		else:
 			rows.append("Player %d%s" % [id, " (you)" if id == network.player_id else ""])
 	hud.get_node("Players").text = "
@@ -200,6 +189,6 @@ Correction %.3f%s" % [
 %s" % [_restriction,
 		"Spawn protected" if (_flags & 2) != 0 else ""]
 	hud.get_node("Feed").text = "
-".join(_feed)
-	hud.get_node("Ranking").text = _ranking
+".join(_scoreboard.feed)
+	hud.get_node("Ranking").text = _scoreboard.ranking
 	hud.get_node("Crosshair").text = "×" if now < _hits_until else "+"
