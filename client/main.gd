@@ -29,13 +29,16 @@ var _remote_seen := false
 var _moved := false
 var _start_position := Vector2.ZERO
 var _smoke := false
+var _match := false
 var _smoke_deadline := 0
 
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
-	_smoke = "--smoke" in args
-	_smoke_deadline = Time.get_ticks_msec() + 25000
+	_match = "--match" in args
+	_smoke = "--smoke" in args or _match
+	# A match run waits for the server to end a round: 10 kills or 300 seconds.
+	_smoke_deadline = Time.get_ticks_msec() + (310000 if _match else 25000)
 	var config := ConfigFile.new()
 	if config.load(_arg(args, "--config", "res://client_config.cfg")) != OK:
 		_problem = "Could not read the client configuration"
@@ -137,7 +140,7 @@ func _on_snapshot(data: Dictionary) -> void:
 		_moved = _moved or position.distance_to(_start_position) > 0.1
 		print("snapshot=%d correction=%.6f players=%d" %
 			[_snapshots, _prediction.correction, players.size()])
-		if _snapshots >= 200 and _remote_seen and _moved:
+		if not _match and _snapshots >= 200 and _remote_seen and _moved:
 			print("result=pass moved=true remote=true prediction=%s" % _prediction.enabled)
 			get_tree().quit()
 
@@ -157,6 +160,8 @@ func _on_event(frame: PackedByteArray) -> void:
 				var offset := 24 + i * 10
 				rows.append({"id": Wire.read_uint(frame, offset, 8),
 					"score": Wire.read_uint(frame, offset + 8, 2)})
+			if _match:
+				_report_round(rows)
 			_scoreboard.finish(rows)
 		7:
 			_problem = "Intent rejected (%d)" % Wire.read_uint(frame, 15, 2)
@@ -166,6 +171,17 @@ func _on_event(frame: PackedByteArray) -> void:
 				network.stop("Disconnected by server (%d)" % reason)
 			else:
 				_restriction = "Restricted (%d)" % reason
+
+
+func _report_round(rows: Array[Dictionary]) -> void:
+	var mismatches := 0
+	for row in rows:
+		var counted := _scoreboard.score(row.id)
+		print("round_end player=%d server=%d client=%d" % [row.id, row.score, counted])
+		if counted != int(row.score):
+			mismatches += 1
+	print("result=%s rows=%d mismatches=%d" % ["pass" if mismatches == 0 else "fail", rows.size(), mismatches])
+	get_tree().quit(0 if mismatches == 0 and not rows.is_empty() else 1)
 
 
 func _draw_hud(now: int) -> void:
