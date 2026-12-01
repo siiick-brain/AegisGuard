@@ -127,6 +127,13 @@ function Test-PlantedKeyword {
 }
 
 
+# The CI Godot container has no fontconfig. The project bundles its fonts, so
+# only that exact engine message is ignored and every other error still fails.
+function Get-GodotErrors([string[]]$Lines) {
+    @($Lines -match '^\s*(SCRIPT )?ERROR:' |
+        Where-Object { $_ -notmatch '^\s*ERROR: Unable to load fontconfig, system font support is disabled\.\s*$' })
+}
+
 function Test-ClientPack {
     $packDir = Join-Path (Split-Path -Parent $ClientRoot) 'artifacts'
     New-Item -ItemType Directory -Path $packDir -Force | Out-Null
@@ -136,8 +143,8 @@ function Test-ClientPack {
         $code = $LASTEXITCODE
         $plain = @($output | ForEach-Object { "$_" -replace '\x1b\[[0-9;]*m', '' })
         if ($ExportLog) { $plain | Set-Content -LiteralPath $ExportLog }
-        if ($code -or -not (Test-Path -LiteralPath $pack -PathType Leaf) -or
-            ($plain -match '^\s*(SCRIPT )?ERROR:')) {
+        if ($code -or -not (Test-Path -LiteralPath $pack -PathType Leaf) -or (Get-GodotErrors $plain)) {
+            $plain | Write-Output
             throw 'Godot client pack export failed.'
         }
         $paths = @($plain | ForEach-Object {
@@ -161,7 +168,7 @@ function Test-ClientPack {
         Push-Location $packDir
         try {
             $bootOutput = @(& $GodotPath --headless --main-pack $pack --quit-after 6 2>&1)
-            if ($LASTEXITCODE -or ($bootOutput -match '^\s*(SCRIPT )?ERROR:')) {
+            if ($LASTEXITCODE -or (Get-GodotErrors ($bootOutput | ForEach-Object { "$_" }))) {
                 $bootOutput | Write-Output
                 throw 'Packaged client failed its headless boot.'
             }
@@ -188,11 +195,7 @@ $env:AEGISGUARD_WIRE_VECTORS = (Resolve-Path -LiteralPath $WireVectors).Path
 $importOutput = @(& $GodotPath --headless --path $ClientRoot --editor --import --quit 2>&1)
 $importExit = $LASTEXITCODE
 $importOutput | Write-Output
-# The CI Godot container has no fontconfig. The project bundles its fonts, so
-# only that exact engine message is ignored and every other error still fails.
-$importErrors = @($importOutput -match '^\s*(SCRIPT )?ERROR:' |
-    Where-Object { $_ -notmatch '^\s*ERROR: Unable to load fontconfig, system font support is disabled\.\s*$' })
-if ($importExit -or $importErrors) { throw 'Godot project import failed.' }
+if ($importExit -or (Get-GodotErrors ($importOutput | ForEach-Object { "$_" }))) { throw 'Godot project import failed.' }
 
 $testOutput = @(& $GodotPath --headless --path $ClientRoot -s res://addons/gut/gut_cmdln.gd '-gdir=res://tests' -gexit 2>&1)
 $testExit = $LASTEXITCODE
