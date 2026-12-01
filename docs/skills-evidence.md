@@ -34,7 +34,7 @@ Run `./scripts/verify-skills.ps1 -Strict` to check every row.
 | 26 | Threat model matches controls | Verified | artifacts/logs/threat-test-map.log |
 | 27 | ASVS-informed checklist | Verified | docs/security/application-security-checklist.md |
 | 28 | Cloudflare notes say the game protocol is not covered | Not deployed | Nothing is deployed. Notes in docs/operations/cloudflare.md |
-| 29 | CI jobs and remote status | Not verified | No push in this session, so no remote run exists for these commits |
+| 29 | CI jobs and remote status | Verified | artifacts/logs/ci-status.log |
 | 30 | SBOM and release workflow valid | Verified | artifacts/logs/actionlint.log |
 | 31 | Cross-project documents | Verified | SECURITY.md |
 | 32 | Hygiene: authors, trailers, tooling files, gitleaks and style | Verified | artifacts/logs/hygiene.log |
