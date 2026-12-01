@@ -40,8 +40,8 @@ def test_rotated_certificates_and_tokens_replace_the_old_ones() -> None:
     shutil.copy(lab.certs["ca.pem"], old_ca)
     shutil.copy(lab.token_file(0), old_token)
 
-    # Rotate: a new CA and server certificate in place, and a fresh token path
-    # because the server refuses to overwrite an existing token file.
+    # Rotate to a new CA and server certificate in place. The token needs a
+    # fresh path because the server refuses to overwrite an existing token file.
     lab.certs = certificates(lab.directory)
     config_path = lab.directory / "server.json"
     config = json.loads(config_path.read_text(encoding="utf-8"))
