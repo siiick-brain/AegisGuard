@@ -23,7 +23,7 @@ Run `./scripts/verify-skills.ps1 -Strict` to check every row.
 | 15 | Docker non-root and read-only | Verified | artifacts/logs/docker-hardening.log |
 | 16 | Unit, property and mutation counts | Verified | artifacts/logs/ctest-final.log |
 | 17 | Coverage thresholds | Verified | artifacts/logs/coverage-core.log |
-| 18 | Fuzz and sanitizers | Not verified | A UBSan trap build passed 205/205 in artifacts/logs/ubsan-ctest.log. AddressSanitizer and libFuzzer need Clang, which is not installed |
+| 18 | Fuzz and sanitizers | Verified | artifacts/logs/ci-fuzz.log |
 | 19 | Golden vectors pass in C++, GDScript and Python | Verified | docs/protocol-vectors.json |
 | 20 | Client connects, predicts and reconciles (T7) | Verified | artifacts/eval/client.json |
 | 21 | Keyword and structure no-cheat tests | Verified | artifacts/logs/client-tests.log |
