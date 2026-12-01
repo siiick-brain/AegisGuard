@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$GodotPath,
     [string]$BuildDir = (Join-Path $PSScriptRoot '..\build'),
-    [ValidateSet('speed', 'teleport', 'aim_snap', 'flood', 'wall_clip', 'aimbot', 'triggerbot', 'clock_jump', 'replay')]
+    [ValidateSet('speed', 'teleport', 'aim_snap', 'flood', 'out_of_bounds', 'aimbot', 'triggerbot', 'clock_jump', 'replay')]
     [string]$Cheat,
     [double]$Seconds = 300,
     [switch]$Headless

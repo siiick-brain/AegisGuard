@@ -35,7 +35,7 @@ STRENGTH: dict[str, dict[str, float]] = {
     "teleport": {"subtle": 0.3, "moderate": 0.5, "obvious": 10 * MAX_SPEED / SEND_HZ},
     "aim_snap": {"subtle": 30.0, "moderate": 60.0, "obvious": 120.0},
     "flood": {"subtle": 1.5, "moderate": 3.0, "obvious": 5.0},
-    "wall_clip": {"subtle": 0.5, "moderate": 2.0, "obvious": 5.0},
+    "out_of_bounds": {"subtle": 0.5, "moderate": 2.0, "obvious": 5.0},
     "aimbot": {"subtle": 0.03, "moderate": 0.01, "obvious": 0.0},
     "triggerbot": {"subtle": 6.0, "moderate": 3.0, "obvious": 0.0},
     "clock_jump": {"subtle": 500.0, "moderate": 5000.0, "obvious": 60000.0},
@@ -284,9 +284,9 @@ class Bot:
             jump = self.rng.uniform(0, 2 * math.pi)
             self.offset = (self.offset[0] + strength * math.cos(jump), self.offset[1] + strength * math.sin(jump))
             self.inject("teleport", distance=strength)
-        elif cheating and self.plan.cheat == "wall_clip":
+        elif cheating and self.plan.cheat == "out_of_bounds":
             self.offset = (-me[0] - strength, 0.0)
-            self.inject("wall_clip", outside_units=strength)
+            self.inject("out_of_bounds", outside_units=strength)
         claimed = (me[0] + self.offset[0], me[1] + self.offset[1])
 
         client_ms = int(elapsed * 1000) + self.clock_offset

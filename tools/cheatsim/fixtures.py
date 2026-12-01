@@ -15,7 +15,7 @@ PRIVATE_V4 = tuple(
 )
 PRESETS = {"subtle": 1, "moderate": 2, "obvious": 3}
 SCENARIOS = (
-    "speed", "teleport", "wall_clip", "aim_snap", "early_fire",
+    "speed", "teleport", "out_of_bounds", "aim_snap", "early_fire",
     "reorder", "duplicate", "clock_jump", "inflated_delta", "burst",
 )
 

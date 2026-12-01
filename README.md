@@ -130,6 +130,10 @@ PASS replay obvious: after 158 ms highest=throttle rules=replayed_sequence
 T1 cheats not flagged at review within 5 s: 0
 ```
 
+`wall_clip` is the recorded name of a position claimed outside the world
+bounds. The arena has no internal walls. The simulator now calls it
+`out_of_bounds`.
+
 ## Evaluation
 
 Lab results from a protocol-level simulator on one machine, not real-player

@@ -37,7 +37,7 @@ class FixtureTests(unittest.TestCase):
         self.assertNotEqual(samples, generate(12007, "obvious"))
         self.assertEqual(
             {sample["scenario"] for sample in samples},
-            {"speed", "teleport", "wall_clip", "aim_snap", "early_fire",
+            {"speed", "teleport", "out_of_bounds", "aim_snap", "early_fire",
              "reorder", "duplicate", "clock_jump", "inflated_delta", "burst"},
         )
         for sample in samples:

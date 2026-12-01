@@ -106,6 +106,10 @@ Run outputs: `artifacts/eval-run1/`, `artifacts/eval-run2/`,
 | wall_clip | obvious | 10 of 10 | 10 / 10 / 10 | 102 / 112 | throttle | 0 |
 | wall_clip | subtle | 10 of 10 | 10 / 10 / 10 | 99 / 114 | throttle | 0 |
 
+The `wall_clip` rows were recorded under that name. The arena has no internal
+walls, so the cheat claims positions outside the world bounds. The simulator
+now calls it `out_of_bounds`.
+
 Kicks fell in run 4 for moderate and subtle flood, every replay preset and
 obvious aim snap. Disconnect needs six
 observations of one rule plus two of another. The reconnect aim bug had been
