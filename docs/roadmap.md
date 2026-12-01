@@ -20,8 +20,6 @@ not promise a release date.
 
 - Detect client-side aimbots. The precision rule needs near-zero error against
   the server's current target position and never fired in the evaluation.
-- Reduce sensitivity to host load. Honest bots reached review in 11 of 208
-  runs when the lab machine was busy.
 - Integrate with a specific game's player lifecycle and production network.
 - Define production credential issuance plus certificate provisioning and rotation.
 - Evaluate thresholds on representative, consented gameplay data.

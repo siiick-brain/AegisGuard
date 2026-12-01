@@ -144,15 +144,17 @@ accuracy. Details, method and every miss are in
 | Threshold | Result |
 |---|---|
 | T1 obvious speed, teleport, aim snap and flood flagged within 5 s | Met, 10 of 10 each |
-| T2 legitimate runs restricted or kicked | Met, 0 of 208. The first of four runs restricted 13 |
+| T2 legitimate runs restricted or kicked | Met, 0 of 208 with no detection at all. The first of five runs restricted 13 |
 | T3 subtle cheats | Subtle aim snap, aimbot and triggerbot missed in every run. Subtle teleport in 4 of 10 |
 | T4 single weak signal reaching disconnect | Met, 0 runs |
-| T5 tick p99 | Met, 3.95 ms at 16 clients. 9.60 ms at 32 and 16.70 ms at 64 |
-| T6 headless round with three bots | Met, 65.7 s with matching scores. 13 of 13 repeats passed |
-| T7 correction p95 at 100 ms each way | Met, 0.084 units at 0 percent and 0.167 at 2 percent loss |
+| T5 tick p99 | Met, 2.10 ms at 16 clients. 5.10 ms at 32 and 8.40 ms at 64 with no overruns |
+| T6 headless round with three bots | Met, 70.5 s with matching scores. 13 of 13 repeats passed |
+| T7 correction p95 at 100 ms each way | Met, 0.088 units at 0 percent and 0.167 at 2 percent loss |
 
-Four evaluation runs are recorded. Fixes between them were found on
-calibration seeds. No detector threshold was changed to match a result.
+Five evaluation runs are recorded. Fixes between them were found on
+calibration seeds or in a controlled load replay. No detector threshold was
+changed to match a result. The replay showed that host load had been slowing
+the server's tick clock, not delivery or detection.
 
 ![Detection rate per cheat and preset](docs/images/detection-rates.svg)
 
@@ -184,7 +186,7 @@ microbenchmark, not a game-server performance claim.
   user-restricted permissions.
 
 There is no production credential issuance or certificate rotation. Thresholds
-have not been calibrated on real gameplay and lab results depend on host load. Do not expose the service to public traffic. A ZAP baseline
+have not been calibrated on real gameplay. Do not expose the service to public traffic. A ZAP baseline
 of the admin endpoint reported 0 FAIL after two fixes, recorded in
 [docs/security/zap-baseline.md](docs/security/zap-baseline.md).
 

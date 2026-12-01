@@ -33,6 +33,8 @@ Changes to this project are recorded here.
   small repeated teleports are caught and lag is not mistaken for drift.
 - A reconnecting player's first input is judged against the aim the server
   last held instead of 0.
+- The tick loop runs missed ticks instead of dropping them, so a busy host no
+  longer fills input queues and disconnects honest players.
 - The admin listener accepts TLS session resumption and sends no-store,
   nosniff, HSTS and same-origin resource headers.
 
