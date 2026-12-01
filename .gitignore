@@ -28,20 +28,7 @@ htmlcov/
 tokens*
 /private/
 /secrets/
-/.agents/
-/.claude/
-/.cursor/
-/.windsurf/
-/.continue/
-/skills/
-/prompts/
-/CLAUDE.md
-/AGENTS.md
-/GEMINI.md
-/.github/copilot-instructions.md
 
-/.codex/
-/graphify-out/
 .ruff_cache/
 .mypy_cache/
 .hypothesis/
