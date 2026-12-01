@@ -25,6 +25,7 @@ namespace aegisguard {
 struct TickTiming {
     std::uint64_t ticks{};
     std::uint64_t overruns{};
+    std::uint64_t dropped{};
     double p50_ms{};
     double p95_ms{};
     double p99_ms{};

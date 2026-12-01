@@ -357,6 +357,7 @@ public:
             timing.ticks += counts[i];
         }
         timing.overruns = tick_overruns_.load(std::memory_order_relaxed);
+        timing.dropped = dropped_ticks_.load(std::memory_order_relaxed);
         const auto percentile = [&](double fraction) {
             const auto rank = static_cast<std::uint64_t>(
                 std::ceil(fraction * static_cast<double>(timing.ticks)));
@@ -480,7 +481,13 @@ private:
                 self->record_tick(SteadyClock::now() - now);
                 self->next_tick_ += self->tick_interval_;
                 const auto tick_now = SteadyClock::now();
-                if (self->next_tick_ <= tick_now) {
+                // A late wake-up runs the missed ticks back to back so input queues,
+                // which drain one intent per tick, keep pace with real time. Only a
+                // stall longer than kMaximumTickLag drops simulation time.
+                if (tick_now - self->next_tick_ > self->tick_interval_ * kMaximumTickLag) {
+                    const auto behind = (tick_now - self->next_tick_) / self->tick_interval_;
+                    self->dropped_ticks_.fetch_add(static_cast<std::uint64_t>(behind),
+                        std::memory_order_relaxed);
                     self->next_tick_ = tick_now + self->tick_interval_;
                 }
                 self->tick();
@@ -710,6 +717,9 @@ private:
     static constexpr std::size_t kTickBuckets = 1000;
     std::array<std::atomic_uint64_t, kTickBuckets> tick_buckets_{};
     std::atomic_uint64_t tick_overruns_{};
+    // 15 ticks is 0.25 s at 60 Hz.
+    static constexpr int kMaximumTickLag = 15;
+    std::atomic_uint64_t dropped_ticks_{};
     std::set<std::shared_ptr<Connection>> connections_;
     std::map<std::uint64_t, std::weak_ptr<Connection>> active_players_;
     std::map<std::uint64_t, IntentQueue> intents_by_player_;

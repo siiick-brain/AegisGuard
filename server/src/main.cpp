@@ -534,6 +534,7 @@ private:
                         std::to_string(game_service_.slow_client_drops()) +
                         "\naegisguard_ticks " + std::to_string(timing.ticks) +
                         "\naegisguard_tick_overruns " + std::to_string(timing.overruns) +
+                        "\naegisguard_ticks_dropped " + std::to_string(timing.dropped) +
                         "\naegisguard_tick_work_ms{quantile=\"0.5\"} " + std::to_string(timing.p50_ms) +
                         "\naegisguard_tick_work_ms{quantile=\"0.95\"} " + std::to_string(timing.p95_ms) +
                         "\naegisguard_tick_work_ms{quantile=\"0.99\"} " + std::to_string(timing.p99_ms) +
