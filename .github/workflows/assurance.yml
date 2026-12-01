@@ -145,7 +145,8 @@ jobs:
           #!/usr/bin/env bash
           exec docker run --rm --network none \
             --user "$(id -u):$(id -g)" \
-            -e HOME=/tmp -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -w "$PWD" \
+            -e HOME=/tmp -e AEGISGUARD_WIRE_VECTORS \
+            -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -w "$PWD" \
             --entrypoint godot "$GODOT_IMAGE" "$@"
           SH
           chmod +x "$RUNNER_TEMP/godot-bin/godot"
