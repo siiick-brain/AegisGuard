@@ -153,5 +153,25 @@ TEST(QuadtreeTest, MatchesBruteForceAcrossSeededOperationSequence) {
     }
 }
 
+TEST(QuadtreeEdgeTest, RejectsNonFiniteOrInvertedBoundsAndPositions) {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    for (const Bounds bad : {Bounds{nan, 0, 10, 10}, Bounds{0, nan, 10, 10}, Bounds{0, 0, nan, 10},
+                             Bounds{0, 0, 10, nan}, Bounds{5, 0, 1, 10}, Bounds{0, 5, 10, 1}}) {
+        EXPECT_THROW(Quadtree tree(bad), std::invalid_argument);
+    }
+    Quadtree tree({0, 0, 10, 10});
+    for (const Bounds bad : {Bounds{nan, 0, 10, 10}, Bounds{0, 0, 10, nan}, Bounds{5, 0, 1, 10},
+                             Bounds{0, 5, 10, 1}}) {
+        EXPECT_EQ(tree.query(bad).error, SpatialError::invalid_bounds);
+    }
+    EXPECT_EQ(tree.insert(1, {1.0, nan}), SpatialError::invalid_position);
+    EXPECT_EQ(tree.insert(1, {1.0, 11.0}), SpatialError::invalid_position);
+    ASSERT_EQ(tree.insert(1, {1.0, 1.0}), SpatialError::none);
+    EXPECT_EQ(tree.update(1, {1.0, 1.0}), SpatialError::none);
+    EXPECT_EQ(tree.update(1, {1.0, 2.0}), SpatialError::none);
+    EXPECT_EQ(tree.update(9, {1.0, 2.0}), SpatialError::unknown_entity);
+    EXPECT_EQ(tree.remove(9), SpatialError::unknown_entity);
+}
+
 }  // namespace
 }  // namespace aegisguard

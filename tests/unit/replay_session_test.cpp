@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <span>
+
 #include <array>
 #include <stdexcept>
 
@@ -113,6 +115,24 @@ TEST(ReplaySessionTest, RejectsInvalidSessionLimitsAndInitialPlayers) {
         ReplayPlayer{2, {20.0, 20.0}},
     };
     EXPECT_THROW(ReplaySession session(oversized, two_players), std::invalid_argument);
+}
+
+TEST(ReplaySessionTest, RejectsEachPlayerLimit) {
+    const std::array one{ReplayPlayer{1, {10.0, 10.0}}};
+    const std::array two{ReplayPlayer{1, {10.0, 10.0}}, ReplayPlayer{2, {20.0, 20.0}}};
+    ReplaySessionConfig config;
+    config.maximum_players = 0;
+    EXPECT_THROW(ReplaySession session(config, one), std::invalid_argument);
+    config.maximum_players = kMaximumReplayPlayers + 1;
+    EXPECT_THROW(ReplaySession session(config, one), std::invalid_argument);
+    config.maximum_players = 1;
+    EXPECT_THROW(ReplaySession session(config, two), std::invalid_argument);
+    config = {};
+    config.maximum_ticks = kMaximumReplayTicks + 1;
+    EXPECT_THROW(ReplaySession session(config, one), std::invalid_argument);
+    EXPECT_THROW(ReplaySession session({}, std::span<const ReplayPlayer>{}), std::invalid_argument);
+    const std::array outside{ReplayPlayer{1, {-5.0, 10.0}}};
+    EXPECT_THROW(ReplaySession session({}, outside), std::invalid_argument);
 }
 
 }  // namespace
