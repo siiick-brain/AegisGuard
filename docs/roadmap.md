@@ -18,12 +18,10 @@ not promise a release date.
 
 ## Planned
 
-- Catch small repeated teleports. The T1 jump of 0.83 units sits far below the
-  10 unit teleport threshold and was flagged in 6 of 10 runs.
 - Detect client-side aimbots. The precision rule needs near-zero error against
   the server's current target position and never fired in the evaluation.
-- Keep a player's last aim across reconnects so the first input after a
-  reconnect is not judged against 0 radians.
+- Reduce sensitivity to host load. Honest bots reached review in 11 of 208
+  runs when the lab machine was busy.
 - Integrate with a specific game's player lifecycle and production network.
 - Define production credential issuance plus certificate provisioning and rotation.
 - Evaluate thresholds on representative, consented gameplay data.

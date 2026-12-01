@@ -29,12 +29,15 @@ Changes to this project are recorded here.
 ### Fixed
 
 - A respawn outside deathmatch no longer reads as a teleport or a desync.
+- Position claims are judged against the last 64 authoritative positions, so
+  small repeated teleports are caught and lag is not mistaken for drift.
+- A reconnecting player's first input is judged against the aim the server
+  last held instead of 0.
 - The admin listener accepts TLS session resumption and sends no-store,
   nosniff, HSTS and same-origin resource headers.
 
 ### Known issues
 
-- Obvious teleport was flagged within 5 seconds in 6 of 10 lab runs, missing T1.
 - The aim precision and trigger timing rules did not catch the simulated aimbot.
 - The tagged signing run has not happened.
 
