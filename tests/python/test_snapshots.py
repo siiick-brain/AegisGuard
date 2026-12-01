@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import signal
 import subprocess
 import socket
 import ssl
@@ -15,6 +16,18 @@ SNAPSHOT = struct.Struct("!QQB")
 PLAYER = struct.Struct("!QiiHIB")
 INPUT = struct.Struct("!hhHiiQBQ")
 PORTABLE_TIMEOUT = 2.0
+GROUP = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
+
+
+def stop(server: subprocess.Popen[bytes]) -> None:
+    # A clean stop lets the server flush its evidence log and coverage counters.
+    if server.poll() is None:
+        server.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGTERM)
+        try:
+            server.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            server.terminate()
+            server.wait(timeout=5)
 
 
 def connect(context: ssl.SSLContext, port: int) -> ssl.SSLSocket:
@@ -140,7 +153,8 @@ def test_live_snapshot_stream_and_slow_peer_metric(tmp_path: Path) -> None:
         "evidence_checkpoint_path": str(checkpoint),
     }), encoding="utf-8")
     with subprocess.Popen([str(binary), "--config", str(config)],
-                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as server:
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                          creationflags=GROUP) as server:
         try:
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline:
@@ -196,9 +210,7 @@ def test_live_snapshot_stream_and_slow_peer_metric(tmp_path: Path) -> None:
                         raise AssertionError("replayed sequence did not produce evidence")
                     time.sleep(0.02)
         finally:
-            if server.poll() is None:
-                server.terminate()
-                server.wait(timeout=5)
+            stop(server)
 
     entries = evidence.read_text(encoding="ascii").splitlines()
     assert len(entries) == 1
@@ -284,7 +296,8 @@ def test_deathmatch_provisions_distinct_server_owned_spawns(tmp_path: Path) -> N
     }), encoding="utf-8")
 
     with subprocess.Popen([str(binary), "--config", str(config)],
-                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as server:
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                          creationflags=GROUP) as server:
         try:
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline:
@@ -312,6 +325,4 @@ def test_deathmatch_provisions_distinct_server_owned_spawns(tmp_path: Path) -> N
                 assert players[7] != players[8]
                 assert all(0 < value < 100_000 for position in players.values() for value in position)
         finally:
-            if server.poll() is None:
-                server.terminate()
-                server.wait(timeout=5)
+            stop(server)

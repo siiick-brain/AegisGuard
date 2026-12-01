@@ -6,6 +6,7 @@ import html
 import json
 import os
 import re
+import signal
 import socket
 import ssl
 import subprocess
@@ -189,8 +190,11 @@ class Lab:
         # The override applies to the server only so Python keeps its own OpenSSL.
         runtime = os.environ.get("AEGISGUARD_RUNTIME_DIR")
         env = {**os.environ, "PATH": runtime + os.pathsep + os.environ["PATH"]} if runtime else None
+        # A separate process group lets __exit__ send CTRL_BREAK for a clean stop.
+        group = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
         self.process = subprocess.Popen([str(self.binary), "--config", str(self.directory / "server.json")],
-                                        stdout=subprocess.DEVNULL, stderr=handle, env=env)
+                                        stdout=subprocess.DEVNULL, stderr=handle, env=env,
+                                        creationflags=group)
         handle.close()
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
@@ -205,8 +209,13 @@ class Lab:
 
     def __exit__(self, *_: object) -> None:
         if self.process and self.process.poll() is None:
-            self.process.terminate()
-            self.process.wait(timeout=10)
+            # A clean stop flushes the evidence log and coverage counters.
+            self.process.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGTERM)
+            try:
+                self.process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.process.terminate()
+                self.process.wait(timeout=10)
 
     def detections(self) -> list[dict[str, Any]]:
         return parse_detections(self.stderr.read_text(encoding="utf-8", errors="replace").splitlines(), self.cohort)
