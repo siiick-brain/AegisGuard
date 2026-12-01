@@ -2,6 +2,10 @@
 
 #include <gtest/gtest.h>
 
+#include <span>
+
+#include <optional>
+
 #include <array>
 #include <cmath>
 #include <limits>
@@ -280,6 +284,68 @@ TEST(SimulationTest, ReportsRespawnOutsideDeathmatchSoTheListenerRebasesMovement
     EXPECT_FALSE(simulation.spawn_protected(2));
     ASSERT_EQ(simulation.step({}), SimulationError::none);
     EXPECT_TRUE(simulation.match_respawned().empty());
+}
+
+TEST(SimulationEdgeTest, RejectsSpawnsOutsideTheWorldAndInvalidInput) {
+    Simulation simulation;
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    for (const Vec2 position : {Vec2{nan, 1.0}, Vec2{1.0, nan}, Vec2{-0.1, 1.0}, Vec2{100.1, 1.0},
+                                Vec2{1.0, -0.1}, Vec2{1.0, 100.1}}) {
+        EXPECT_EQ(simulation.add_player(1, position), SimulationError::invalid_position);
+    }
+    ASSERT_EQ(simulation.add_player(1, {10.0, 10.0}), SimulationError::none);
+    for (const Vec2 movement : {Vec2{nan, 0.0}, Vec2{0.0, nan}, Vec2{1.5, 0.0}, Vec2{0.0, -1.5}}) {
+        const PlayerInput input{1, movement};
+        EXPECT_EQ(simulation.step(std::span(&input, 1)), SimulationError::invalid_input);
+    }
+}
+
+TEST(SimulationEdgeTest, RejectsEveryInvalidFireIntent) {
+    Simulation simulation;
+    ASSERT_EQ(simulation.add_player(1, {10.0, 10.0}), SimulationError::none);
+    EXPECT_EQ(simulation.fire({9, 0.0, 0}).error, SimulationError::unknown_player);
+    EXPECT_EQ(simulation.fire({1, std::numeric_limits<double>::quiet_NaN(), 0}).error,
+              SimulationError::invalid_fire_intent);
+    EXPECT_EQ(simulation.fire({1, -0.1, 0}).error, SimulationError::invalid_fire_intent);
+    EXPECT_EQ(simulation.fire({1, 2.0 * std::numbers::pi, 0}).error, SimulationError::invalid_fire_intent);
+    EXPECT_EQ(simulation.fire({1, 0.0, 5}).error, SimulationError::future_fire_tick);
+    for (int i = 0; i < 20; ++i) {
+        ASSERT_EQ(simulation.step({}), SimulationError::none);
+    }
+    EXPECT_EQ(simulation.fire({1, 0.0, 0}).error, SimulationError::stale_fire_tick);
+}
+
+TEST(SimulationEdgeTest, HitsOnlyTheNearestTargetInsideTheRayAndRange) {
+    SimulationConfig config;
+    config.weapon_damage = 10;
+    Simulation simulation(config);
+    ASSERT_EQ(simulation.add_player(1, {10.0, 10.0}), SimulationError::none);
+    ASSERT_EQ(simulation.add_player(2, {18.0, 10.0}), SimulationError::none);
+    ASSERT_EQ(simulation.add_player(3, {14.0, 10.0}), SimulationError::none);
+    ASSERT_EQ(simulation.add_player(4, {5.0, 10.0}), SimulationError::none);
+    ASSERT_EQ(simulation.add_player(5, {10.0, 40.0}), SimulationError::none);
+    ASSERT_EQ(simulation.add_player(6, {14.0, 11.0}), SimulationError::none);
+
+    EXPECT_EQ(simulation.fire({1, 0.0, 0}).hit_player_id, std::optional<std::uint64_t>{3});
+    EXPECT_FALSE(simulation.fire({1, std::numbers::pi / 2.0, 0}).hit_player_id);
+    EXPECT_FALSE(simulation.fire({1, std::numbers::pi * 0.75, 0}).hit_player_id);
+}
+
+TEST(SimulationEdgeTest, AimGeometryIgnoresDeadUnknownAndOutOfRangeTargets) {
+    Simulation simulation;
+    ASSERT_EQ(simulation.add_player(1, {10.0, 10.0}), SimulationError::none);
+    ASSERT_EQ(simulation.add_player(2, {14.0, 10.0}), SimulationError::none);
+    ASSERT_EQ(simulation.add_player(3, {16.0, 10.0}), SimulationError::none);
+    ASSERT_EQ(simulation.add_player(4, {6.0, 10.0}), SimulationError::none);
+    ASSERT_EQ(simulation.add_player(5, {10.0, 35.0}), SimulationError::none);
+
+    EXPECT_EQ(simulation.aim_geometry(9, 0.0).target_id, 0U);
+    EXPECT_EQ(simulation.aim_geometry(1, std::numeric_limits<double>::quiet_NaN()).target_id, 0U);
+    EXPECT_EQ(simulation.aim_geometry(1, 0.0).target_id, 2U);
+    EXPECT_EQ(simulation.aim_geometry(1, std::numbers::pi / 2.0).target_id, 0U);
+    EXPECT_EQ(simulation.aim_geometry(1, 0.3).target_id, 0U);
+    simulation.set_match_connected(1, false);
+    EXPECT_EQ(simulation.aim_geometry(1, 0.0).target_id, 2U);
 }
 
 SimulationConfig deathmatch_config() {

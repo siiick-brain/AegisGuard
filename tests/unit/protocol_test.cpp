@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace aegisguard {
@@ -231,6 +232,102 @@ TEST(ProtocolTest, RejectsInvalidRateLimitConfigurationAndClockRegression) {
     EXPECT_FALSE(limiter.consume(start - std::chrono::seconds(1)));
     EXPECT_DOUBLE_EQ(limiter.available_tokens(), 1.0);
 }
+
+std::vector<std::uint8_t> wire(std::uint8_t type, std::vector<std::uint8_t> payload,
+                               std::uint64_t sequence = 1) {
+    std::vector<std::uint8_t> frame{'A', 'G', kProtocolVersion, type,
+        static_cast<std::uint8_t>(payload.size() >> 8U), static_cast<std::uint8_t>(payload.size())};
+    for (int shift = 56; shift >= 0; shift -= 8) {
+        frame.push_back(static_cast<std::uint8_t>(sequence >> static_cast<unsigned>(shift)));
+    }
+    frame.insert(frame.end(), payload.begin(), payload.end());
+    return frame;
+}
+
+std::vector<std::uint8_t> bytes_with(std::size_t size, std::initializer_list<std::pair<std::size_t, std::uint8_t>> set) {
+    std::vector<std::uint8_t> payload(size, 0);
+    for (const auto& [offset, value] : set) {
+        payload[offset] = value;
+    }
+    return payload;
+}
+
+TEST(ProtocolWireTest, EventKindsEnforceTheirSizesAndNonZeroFields) {
+    struct Case { std::vector<std::uint8_t> payload; ProtocolError expected; };
+    const std::vector<Case> cases{
+        {bytes_with(27, {{0, 1}, {8, 1}, {16, 1}, {18, 1}}), ProtocolError::none},
+        {bytes_with(27, {{0, 1}, {16, 1}, {18, 1}}), ProtocolError::invalid_payload},
+        {bytes_with(27, {{0, 1}, {8, 1}, {16, 1}}), ProtocolError::invalid_payload},
+        {bytes_with(26, {{0, 1}, {8, 1}, {16, 1}, {18, 1}}), ProtocolError::invalid_payload},
+        {bytes_with(25, {{0, 2}, {8, 1}, {16, 1}}), ProtocolError::none},
+        {bytes_with(25, {{0, 2}, {8, 1}}), ProtocolError::invalid_payload},
+        {bytes_with(17, {{0, 3}, {8, 1}}), ProtocolError::none},
+        {bytes_with(17, {{0, 4}}), ProtocolError::invalid_payload},
+        {bytes_with(9, {{0, 5}}), ProtocolError::none},
+        {bytes_with(10, {{0, 5}}), ProtocolError::invalid_payload},
+        {bytes_with(20, {{0, 6}, {9, 1}, {17, 1}}), ProtocolError::none},
+        {bytes_with(20, {{0, 6}, {9, 1}}), ProtocolError::invalid_payload},
+        {bytes_with(21, {{0, 6}, {9, 1}, {17, 1}}), ProtocolError::invalid_payload},
+        {bytes_with(3, {{0, 7}, {2, 1}}), ProtocolError::none},
+        {bytes_with(3, {{0, 7}}), ProtocolError::invalid_payload},
+        {bytes_with(4, {{0, 8}, {1, 2}, {3, 1}}), ProtocolError::none},
+        {bytes_with(4, {{0, 8}, {1, 3}, {3, 1}}), ProtocolError::invalid_payload},
+        {bytes_with(4, {{0, 8}, {1, 1}}), ProtocolError::invalid_payload},
+        {bytes_with(4, {{0, 9}}), ProtocolError::invalid_payload},
+    };
+    for (std::size_t i = 0; i < cases.size(); ++i) {
+        EXPECT_EQ(validate_wire_frame(wire(kEventMessageType, cases[i].payload)), cases[i].expected) << i;
+    }
+}
+
+TEST(ProtocolWireTest, SnapshotsRejectZeroIdsReservedFlagsAndWrongCounts) {
+    auto snapshot = bytes_with(17 + 23, {{16, 1}, {17 + 7, 5}});
+    EXPECT_EQ(validate_wire_frame(wire(kSnapshotMessageType, snapshot)), ProtocolError::none);
+    auto reserved = snapshot;
+    reserved[17 + 22] = 0x04;
+    EXPECT_EQ(validate_wire_frame(wire(kSnapshotMessageType, reserved)), ProtocolError::invalid_payload);
+    auto zero_id = bytes_with(17 + 23, {{16, 1}});
+    EXPECT_EQ(validate_wire_frame(wire(kSnapshotMessageType, zero_id)), ProtocolError::invalid_payload);
+    auto miscounted = bytes_with(17 + 23, {{16, 2}, {17 + 7, 5}});
+    EXPECT_EQ(validate_wire_frame(wire(kSnapshotMessageType, miscounted)), ProtocolError::invalid_payload);
+    EXPECT_EQ(validate_wire_frame(wire(kSnapshotMessageType, bytes_with(18, {}))),
+              ProtocolError::invalid_payload_length);
+}
+
+TEST(ProtocolWireTest, HeadersCheckPayloadSizesAndTheSequenceRule) {
+    EXPECT_EQ(validate_wire_frame(wire(kPingMessageType, bytes_with(7, {}))), ProtocolError::invalid_payload_length);
+    EXPECT_EQ(validate_wire_frame(wire(kPongMessageType, bytes_with(8, {}))), ProtocolError::none);
+    EXPECT_EQ(validate_wire_frame(wire(kFireMessageType, bytes_with(9, {}))), ProtocolError::invalid_payload_length);
+    EXPECT_EQ(validate_wire_frame(wire(kEventMessageType, bytes_with(2, {{0, 7}}))),
+              ProtocolError::invalid_payload_length);
+    EXPECT_EQ(validate_wire_frame(wire(kHelloMessageType, {0, 4}, 1)), ProtocolError::invalid_sequence);
+    EXPECT_EQ(validate_wire_frame(wire(kPingMessageType, bytes_with(8, {}), 0)), ProtocolError::invalid_sequence);
+    auto truncated = wire(kPongMessageType, bytes_with(8, {}));
+    truncated.pop_back();
+    EXPECT_EQ(validate_wire_frame(truncated), ProtocolError::incomplete_frame);
+}
+
+TEST(ProtocolWireTest, DecodersRejectTheWrongTypeAndFrameLength) {
+    const auto ping = wire(kPingMessageType, bytes_with(8, {}));
+    EXPECT_EQ(decode_input_frame(ping).error, ProtocolError::unknown_message_type);
+    EXPECT_EQ(decode_fire_frame(ping).error, ProtocolError::unknown_message_type);
+    EXPECT_EQ(decode_hello_frame(ping).error, ProtocolError::unknown_message_type);
+    auto fire = wire(kFireMessageType, bytes_with(10, {}));
+    fire.push_back(0);
+    EXPECT_EQ(decode_fire_frame(fire).error, ProtocolError::trailing_bytes);
+    fire.resize(fire.size() - 2);
+    EXPECT_EQ(decode_fire_frame(fire).error, ProtocolError::incomplete_frame);
+    auto input = wire(kInputMessageType, bytes_with(kInputPayloadSize, {}));
+    input.push_back(0);
+    EXPECT_EQ(decode_input_frame(input).error, ProtocolError::trailing_bytes);
+    auto hello = wire(kHelloMessageType, {0, 4}, 0);
+    hello.push_back(0);
+    EXPECT_EQ(decode_hello_frame(hello).error, ProtocolError::trailing_bytes);
+    EXPECT_EQ(decode_input_frame(std::vector<std::uint8_t>{'A', 'G'}).error, ProtocolError::incomplete_header);
+    auto far_y = wire(kInputMessageType, bytes_with(kInputPayloadSize, {{2, 0x03}, {3, 0xE9}}));
+    EXPECT_EQ(decode_input_frame(far_y).error, ProtocolError::invalid_movement);
+}
+
 
 }  // namespace
 }  // namespace aegisguard
