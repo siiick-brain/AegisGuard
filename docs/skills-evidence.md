@@ -44,5 +44,5 @@ Run `./scripts/verify-skills.ps1 -Strict` to check every row.
 | 36 | Enforcement notices reach the client | Verified | tests/unit/network_service_test.cpp |
 | 37 | play-demo.ps1 runs | Verified | artifacts/logs/play-demo.log |
 | 38 | Zero comment-style warnings in touched files | Verified | artifacts/logs/style-touched.log |
-| 39 | git worktree list shows only the main folder | Not verified | Seven track worktrees remain. The owner created them and removes them |
+| 39 | git worktree list shows only the main folder | Verified | artifacts/logs/worktree-list.log |
 | 40 | PROGRESS.md records the last green commit and no abandoned track | Verified | private/PROGRESS.md |
