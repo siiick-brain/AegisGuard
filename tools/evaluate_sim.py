@@ -250,12 +250,21 @@ def client_config(lab: Lab, port: int) -> Path:
 def run_godot(godot: Path, lab: Lab, port: int, mode: str, timeout: float) -> tuple[int | None, list[str]]:
     config = client_config(lab, port)
     command = [str(godot), "--headless", "--path", str(ROOT / "client"), "--", mode, "--config", str(config)]
-    try:
-        done = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
-        return done.returncode, (done.stdout + done.stderr).splitlines()
-    except subprocess.TimeoutExpired as expired:
-        output = (expired.stdout or b"").decode() if isinstance(expired.stdout, bytes) else (expired.stdout or "")
-        return None, output.splitlines()
+    log = lab.directory / f"client{mode}.log"
+    with log.open("wb") as handle:
+        process = subprocess.Popen(command, stdout=handle, stderr=subprocess.STDOUT)
+        try:
+            code: int | None = process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            # The console executable starts Godot as a child, so kill the whole tree.
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)],
+                               capture_output=True, check=False)
+            else:
+                process.kill()
+            process.wait(timeout=10)
+            code = None
+    return code, log.read_text(encoding="utf-8", errors="replace").splitlines()
 
 
 def bots_in_background(lab: Lab, plans: list[dict[str, Any]], first: int) -> threading.Thread:
@@ -296,12 +305,23 @@ def reconciliation(binary: Path, godot: Path, delay_ms: int, loss_percent: float
 
 def deathmatch(binary: Path, godot: Path, seed: int) -> dict[str, Any]:
     with Lab(binary, 4, "t6", {"deathmatch": True}) as lab:
+        outcome: dict[str, Any] = {}
+        started = time.monotonic()
+        client = threading.Thread(target=lambda: outcome.update(
+            result=run_godot(godot, lab, lab.port, "--match", 125)), daemon=True)
+        client.start()
+        # The kill feed only counts kills the client saw, so the bots wait until
+        # it has joined. A later join would make an honest client disagree.
+        log = lab.directory / "client--match.log"
+        while time.monotonic() - started < 30 and "state=connected" not in (
+                log.read_text(errors="replace") if log.exists() else ""):
+            time.sleep(0.1)
         bots = bots_in_background(lab, [
             {"run_id": f"t6-bot-{i}", "seed": seed + i, "duration_s": 125.0, "hunt": True} for i in range(3)
         ], 1)
-        started = time.monotonic()
-        code, lines = run_godot(godot, lab, lab.port, "--match", 125)
+        client.join(timeout=140)
         elapsed = time.monotonic() - started
+        code, lines = outcome.get("result", (None, []))
         bots.join(timeout=130)
     rounds = [line for line in lines if line.startswith("round_end ")]
     return {"exit_code": code, "seconds": round(elapsed, 1), "round_rows": rounds,
