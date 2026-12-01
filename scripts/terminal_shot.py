@@ -42,7 +42,7 @@ def main() -> int:
         parser.error("give the command after --")
     command = options.command[1:] if options.command[0] == "--" else options.command
     done = subprocess.run(command, capture_output=True, text=True, errors="replace", check=False)
-    lines = [ANSI.sub("", line).rstrip() for line in (done.stdout + done.stderr).splitlines()]
+    lines = [ANSI.sub("", line).expandtabs(4).rstrip() for line in (done.stdout + done.stderr).splitlines()]
     if options.grep:
         lines = [line for line in lines if re.search(options.grep, line)]
     lines = lines[-options.tail:] + [f"exit code {done.returncode}"]

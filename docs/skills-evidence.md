@@ -20,7 +20,7 @@ Run `./scripts/verify-skills.ps1 -Strict` to check every row.
 | 12 | Rate limits per connection, player and IP including reconnect | Verified | tests/net/player_rate_limiter_test.cpp |
 | 13 | Replay and sequence protection | Verified | tests/python/test_snapshots.py |
 | 14 | JSON logs parse with no secrets | Verified | tests/unit/json_log_probe.cpp |
-| 15 | Docker non-root and read-only | Not verified | The restored Dockerfile and Compose file resolve, but building the image downloads the Debian base and packages and awaits the owner's approval |
+| 15 | Docker non-root and read-only | Verified | artifacts/logs/docker-hardening.log |
 | 16 | Unit, property and mutation counts | Verified | artifacts/logs/ctest-final.log |
 | 17 | Coverage thresholds | Verified | artifacts/logs/coverage-core.log |
 | 18 | Fuzz and sanitizers | Not verified | A UBSan trap build passed 205/205 in artifacts/logs/ubsan-ctest.log. AddressSanitizer and libFuzzer need Clang, which is not installed |

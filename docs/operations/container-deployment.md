@@ -81,3 +81,23 @@ Docker and Trivy are unavailable on the current Windows workstation. The CI
 job is configured, but no container job appeared in the latest recorded
 remote CI run. Its image build, health result and vulnerability scan remain
 unverified. No clean scan result is claimed.
+
+## Verified run
+
+On 2026-12-01 `docker compose build` produced `aegisguard:local` from the
+digest-pinned Debian base. The first start exited because the seccomp
+profile refused `fchmod` and `ftruncate` for the token file. An strace run
+without the profile, driven with an authenticated game client, the health,
+status and metrics routes and the healthcheck, found two more refused calls,
+`setsockopt` and `accept`. With those four allowed the service reached
+healthy.
+
+Inside the running container the server process had UID and GID 65532, empty
+permitted, effective and bounding capability sets, no-new-privileges set and
+seccomp in filter mode. Writing to the root filesystem failed with
+`Read-only file system`. The game listener negotiated TLS 1.3 and streamed
+snapshots. `/healthz` returned 200, `/metrics` returned 401 without a client
+certificate and 200 with one. A stop exited 0 after `shutdown complete`.
+The profile also stops the shell from forking, so `docker exec` diagnostics
+must use shell builtins. Evidence: `artifacts/logs/docker-hardening.log` and
+`docs/images/docker-hardened.png`.
