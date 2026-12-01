@@ -337,6 +337,9 @@ def run_session(plan: Plan, host: str, port: int, ca: Path) -> Result:
             time.sleep(0.1)
             continue
         result.connections += 1
+        # Like the Godot client, wait for a fresh snapshot instead of claiming
+        # positions seen before the reconnect.
+        view.players.clear()
         buffer = bytearray()
         open_ = True
         next_send = time.monotonic()
