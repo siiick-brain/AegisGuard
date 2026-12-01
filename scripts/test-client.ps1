@@ -188,7 +188,11 @@ $env:AEGISGUARD_WIRE_VECTORS = (Resolve-Path -LiteralPath $WireVectors).Path
 $importOutput = @(& $GodotPath --headless --path $ClientRoot --editor --import --quit 2>&1)
 $importExit = $LASTEXITCODE
 $importOutput | Write-Output
-if ($importExit -or ($importOutput -match '^\s*(SCRIPT )?ERROR:')) { throw 'Godot project import failed.' }
+# The CI Godot container has no fontconfig. The project bundles its fonts, so
+# only that exact engine message is ignored and every other error still fails.
+$importErrors = @($importOutput -match '^\s*(SCRIPT )?ERROR:' |
+    Where-Object { $_ -notmatch '^\s*ERROR: Unable to load fontconfig, system font support is disabled\.\s*$' })
+if ($importExit -or $importErrors) { throw 'Godot project import failed.' }
 
 $testOutput = @(& $GodotPath --headless --path $ClientRoot -s res://addons/gut/gut_cmdln.gd '-gdir=res://tests' -gexit 2>&1)
 $testExit = $LASTEXITCODE
