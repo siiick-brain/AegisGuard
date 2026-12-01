@@ -186,12 +186,14 @@ of the admin endpoint reported 0 FAIL after two fixes, recorded in
 
 ## Testing
 
-On 2026-12-01 CTest passed 195 of 195 entries, including the Python suite of
-32 tests. The simulator and evaluator suite passed 18 tests. The Godot client
+On 2026-12-01 CTest passed 205 of 205 entries, including the Python suite of
+33 tests. The simulator and evaluator suite passed 18 tests. The Godot client
 passed 5 GUT tests with 74 asserts plus the keyword, structure and export
-checks in `scripts/test-client.ps1`. Coverage was last measured before the
-wave two merges at 91.5 percent of lines and 81.0 percent of branches for the
-core sources and has not been re-measured since.
+checks in `scripts/test-client.ps1`. Coverage of the core sources was 91.7
+percent of lines and 80.3 percent of branches against a 90 and 80 percent
+gate. A GCC build with the undefined behaviour sanitizer in trap mode also
+passed all 205 entries. AddressSanitizer and libFuzzer need Clang and were
+not run locally.
 
 Reproduce coverage with [the coverage report](docs/testing/COVERAGE_REPORT.md).
 For fuzz and sanitizer status see the

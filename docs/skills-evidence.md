@@ -15,15 +15,15 @@ Run `./scripts/verify-skills.ps1 -Strict` to check every row.
 | 7 | Hit validation with a rewind window | Verified | tests/game/combat_test.cpp |
 | 8 | Evidence log tamper, reorder and truncation tests | Verified | tests/game/evidence_test.cpp |
 | 9 | TLS 1.3 only, TLS 1.2 rejected, mutual TLS valid and invalid | Verified | tests/python/test_server_smoke.py |
-| 10 | Key provisioning and rotation | Not verified | Provisioning is tested. Rotation has a procedure in docs/procedures/rotate-keys.md and no test |
+| 10 | Key provisioning and rotation | Verified | tests/python/test_key_rotation.py |
 | 11 | Signed build verifies and a tampered build fails | Not verified | Checksum tamper is shown in docs/verify.md. Cosign signing needs the owner-pushed tag |
 | 12 | Rate limits per connection, player and IP including reconnect | Verified | tests/net/player_rate_limiter_test.cpp |
 | 13 | Replay and sequence protection | Verified | tests/python/test_snapshots.py |
 | 14 | JSON logs parse with no secrets | Verified | tests/unit/json_log_probe.cpp |
-| 15 | Docker non-root and read-only | Not verified | Compose was not run in this session. The hardened settings are in docker-compose.yml |
+| 15 | Docker non-root and read-only | Not verified | The restored Dockerfile and Compose file resolve, but building the image downloads the Debian base and packages and awaits the owner's approval |
 | 16 | Unit, property and mutation counts | Verified | artifacts/logs/ctest-final.log |
-| 17 | Coverage thresholds | Not verified | Last measured before the wave two merges. Not re-measured |
-| 18 | Fuzz and sanitizers | Not verified | Clang is not installed locally and CI has not run on these commits |
+| 17 | Coverage thresholds | Verified | artifacts/logs/coverage-core.log |
+| 18 | Fuzz and sanitizers | Not verified | A UBSan trap build passed 205/205 in artifacts/logs/ubsan-ctest.log. AddressSanitizer and libFuzzer need Clang, which is not installed |
 | 19 | Golden vectors pass in C++, GDScript and Python | Verified | docs/protocol-vectors.json |
 | 20 | Client connects, predicts and reconciles (T7) | Verified | artifacts/eval/client.json |
 | 21 | Keyword and structure no-cheat tests | Verified | artifacts/logs/client-tests.log |
