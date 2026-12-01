@@ -12,33 +12,35 @@ remain 90 percent and 80 percent.
 
 ## Latest local measurement
 
-The dedicated GCC coverage build was cleaned and rebuilt then run after all
-current configuration, aim-grace and reconnect regression tests were
-present. The full CTest suite and coverage thresholds passed from this fresh
-profile. An earlier instrumented run had marked the concurrent session-store
-and Python CTest targets as timed out; those timeouts did not recur after the
-coverage tree was rebuilt.
+Measured 2026-12-01 after the wave two merges in a clean `build-coverage`
+tree. The first measurement failed the gate at 85.7 percent of lines and 73.4
+percent of branches. Two causes were found. The live Python tests stopped the
+server with a kill, so gcov never wrote the listener's counters. They now stop
+it with CTRL_BREAK and it exits 0. The wire decoders, simulation, replay
+limits and quadtree guards also lacked edge-case tests, which were added.
+
+Run from a shell that puts the MSYS2 UCRT64 `bin` directory first on `PATH`.
 
 ```powershell
-cmake -S . -B build-audit-coverage-ag03 -G Ninja -DCMAKE_BUILD_TYPE=Debug -DAEGIS_COVERAGE=ON -DBUILD_TESTING=ON
-cmake --build build-audit-coverage-ag03 --target clean
-cmake --build build-audit-coverage-ag03 --parallel 2
-ctest --test-dir build-audit-coverage-ag03 --output-on-failure --no-tests=error
-python -m gcovr -j 1 -r . build-audit-coverage-ag03 --filter 'server/src/.*' --exclude 'server/src/main.cpp' --exclude 'server/src/server_config.cpp' --exclude-throw-branches --fail-under-line 90 --fail-under-branch 80 --print-summary
+cmake -S . -B build-coverage -G Ninja -DCMAKE_BUILD_TYPE=Debug -DAEGIS_COVERAGE=ON -DBUILD_TESTING=ON
+cmake --build build-coverage --parallel 4
+ctest --test-dir build-coverage --output-on-failure --no-tests=error
+python -m gcovr -j 4 -r . build-coverage --filter 'server/src/.*' --exclude 'server/src/main.cpp' --exclude 'server/src/server_config.cpp' --exclude-throw-branches --fail-under-line 90 --fail-under-branch 80 --print-summary
 ```
 
 ## Measured result and remaining limitations
 
 | Metric | Measured | Required | Result |
 |---|---:|---:|---|
-| Line coverage | 91.5% (1251/1367) | 90% | Threshold pass |
-| Branch coverage | 81.0% (998/1232) | 80% | Threshold pass |
-| Function coverage | 97.5% (116/119) | Informational | Reported |
-| Fresh full coverage CTest | 125/125 passed in 70.58 seconds | All tests pass | Pass |
-| Earlier coverage CTest | 121 passed; 2 timeout-marked (123 total) | All tests pass | Historical; did not recur after rebuild |
+| Line coverage, core | 91.7% (1882/2053) | 90% | Threshold pass |
+| Branch coverage, core | 80.3% (1595/1986) | 80% | Threshold pass |
+| Function coverage, core | 97.7% (173/177) | Informational | Reported |
+| Lines, core plus `server/game`, `server/net` and `server/ratelimit` | 91.4% (2131/2331) | Informational | Reported |
+| Branches, same wider scope | 80.0% (1876/2346) | Informational | Reported |
+| Coverage CTest | 205/205 passed | All tests pass | Pass |
 
-The fresh full run included the concurrent session-store test (0.95 seconds)
-and the Python CTest target (21.24 seconds). The Python suite reported 28
-tests and two subtests. A separate focused coverage run also passed the
-configuration, aim-grace and reconnect tests 3/3. Remote CI coverage remains
-unverified until the updated workflow runs.
+`network_service.cpp` remains the weakest file, at 67.5 percent of
+branches. Most of the uncovered branches are listener error and teardown
+paths. Remote CI coverage remains unverified until the workflow runs.
+Logs: `artifacts/logs/coverage-core.log`, `artifacts/logs/coverage-wide.log`
+and `artifacts/logs/coverage-ctest.log`.
