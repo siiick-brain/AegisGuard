@@ -29,13 +29,15 @@ void validate_movement_anomaly_config(const MovementAnomalyConfig& config) {
 MovementAnomalyDetector::MovementAnomalyDetector(
     MovementAnomalyConfig config,
     Vec2 initial_position,
-    Clock::time_point now)
+    Clock::time_point now,
+    double initial_aim_radians)
     : config_(config),
       previous_position_(initial_position),
+      previous_aim_angle_(initial_aim_radians),
       previous_time_(now) {
     validate_movement_anomaly_config(config_);
     if (!std::isfinite(initial_position.x) ||
-        !std::isfinite(initial_position.y)) {
+        !std::isfinite(initial_position.y) || !std::isfinite(initial_aim_radians)) {
         throw std::invalid_argument("movement anomaly initial position is invalid");
     }
 }

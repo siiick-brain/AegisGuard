@@ -36,7 +36,8 @@ public:
     MovementAnomalyDetector(
         MovementAnomalyConfig config,
         Vec2 initial_position,
-        Clock::time_point now);
+        Clock::time_point now,
+        double initial_aim_radians = 0.0);
 
     void expect_spawn(Vec2 position) noexcept;
     void expire_spawn() noexcept;

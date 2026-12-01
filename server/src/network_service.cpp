@@ -679,7 +679,10 @@ private:
         if (active != active_players_.end() &&
             active->second.lock() == connection) {
             active_players_.erase(active);
-            intents_by_player_.erase(*player_id);
+            if (const auto queue = intents_by_player_.find(*player_id); queue != intents_by_player_.end()) {
+                last_yaw_by_player_[*player_id] = queue->second.current().yaw;
+                intents_by_player_.erase(queue);
+            }
             simulation_.set_match_connected(*player_id, false);
         }
     }
@@ -711,6 +714,9 @@ private:
     std::map<std::uint64_t, std::weak_ptr<Connection>> active_players_;
     std::map<std::uint64_t, IntentQueue> intents_by_player_;
     std::map<std::uint64_t, std::uint16_t> restricted_players_;
+    // A reconnecting client keeps its aim, so its first input is judged against
+    // the aim the server last held instead of 0. One entry per player ID seen.
+    std::map<std::uint64_t, std::uint16_t> last_yaw_by_player_;
     bool started_{};
     bool stopping_{};
     std::atomic_bool stop_requested_{};
@@ -1009,10 +1015,13 @@ void NetworkService::Impl::Connection::read_credential() {
                     return;
                 }
                 self->player_id_ = validation.player_id;
+                const auto held = self->owner_->last_yaw_by_player_.find(validation.player_id);
                 self->movement_detector_.emplace(
                     self->owner_->config_.movement_anomaly,
                     player->position,
-                    SteadyClock::now());
+                    SteadyClock::now(),
+                    held == self->owner_->last_yaw_by_player_.end() ? 0.0
+                        : held->second * (std::numbers::pi / 32768.0));
                 self->input_telemetry_.emplace(self->owner_->config_.movement_anomaly);
                 if (self->owner_->evidence_) {
                     self->evidence_session_ = opaque_evidence_session();
