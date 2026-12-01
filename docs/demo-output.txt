@@ -1,22 +1,22 @@
-Recorded 2026-11-30 from scripts/run-scenarios.ps1 at c29a8d7. Exit code 0.
+Recorded 2026-12-01 from scripts/run-scenarios.ps1 at 47f6dc6. Exit code 0.
 
 Running six existing server-authority scenarios.
-1/6 Test #103: NetworkServiceTest.ForgedPositionRejected ...........................   Passed    0.08 sec
-2/6 Test #104: NetworkServiceTest.SpeedCheatRejected ...............................   Passed    0.14 sec
-3/6 Test #105: NetworkServiceTest.TeleportCheatRejected ............................   Passed    0.09 sec
-4/6 Test #106: NetworkServiceTest.AimSnapCheatRejected .............................   Passed    0.06 sec
-5/6 Test #169: SimulationTest.FireDamagesTheNearestServerOwnedTarget ...............   Passed    0.02 sec
-6/6 Test #175: SimulationTest.RespawnsEliminatedPlayerAtItsServerOwnedSpawnPoint ...   Passed    0.02 sec
+1/6 Test #106: NetworkServiceTest.ForgedPositionRejected ...........................   Passed    0.10 sec
+2/6 Test #107: NetworkServiceTest.SpeedCheatRejected ...............................   Passed    0.09 sec
+3/6 Test #108: NetworkServiceTest.TeleportCheatRejected ............................   Passed    0.07 sec
+4/6 Test #109: NetworkServiceTest.AimSnapCheatRejected .............................   Passed    0.06 sec
+5/6 Test #172: SimulationTest.FireDamagesTheNearestServerOwnedTarget ...............   Passed    0.02 sec
+6/6 Test #178: SimulationTest.RespawnsEliminatedPlayerAtItsServerOwnedSpawnPoint ...   Passed    0.02 sec
 100% tests passed out of 6
 Running normal play and each obvious cheat against a live loopback server.
 PASS normal play: highest=none rules=none
-PASS speed obvious: after 580 ms highest=disconnect rules=claimed_position_desync,speed_exceeded,teleport_distance_exceeded
-PASS teleport obvious: after 1749 ms highest=disconnect rules=claimed_position_desync,speed_exceeded
-PASS aim_snap obvious: after 145 ms highest=disconnect rules=aim_snap_exceeded,speed_exceeded
-PASS flood obvious: after 179 ms highest=disconnect rules=ip_rate_exceeded,movement_rate_exceeded,speed_exceeded
-PASS wall_clip obvious: after 56 ms highest=throttle rules=teleport_distance_exceeded
+PASS speed obvious: after 222 ms highest=disconnect rules=claimed_position_desync,speed_exceeded,teleport_distance_exceeded
+PASS teleport obvious: after 88 ms highest=throttle rules=claimed_position_desync
+PASS aim_snap obvious: after 122 ms highest=throttle rules=aim_snap_exceeded
+PASS flood obvious: after 168 ms highest=disconnect rules=ip_rate_exceeded,movement_rate_exceeded
+PASS wall_clip obvious: after 103 ms highest=throttle rules=teleport_distance_exceeded
 MISS aimbot obvious: not flagged highest=none rules=none
 MISS triggerbot obvious: not flagged highest=none rules=none
-PASS clock_jump obvious: after 29 ms highest=throttle rules=client_timestamp_anomaly
-PASS replay obvious: after 154 ms highest=disconnect rules=aim_snap_exceeded,replayed_sequence,speed_exceeded
+PASS clock_jump obvious: after 18 ms highest=throttle rules=client_timestamp_anomaly
+PASS replay obvious: after 158 ms highest=throttle rules=replayed_sequence
 T1 cheats not flagged at review within 5 s: 0
