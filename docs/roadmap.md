@@ -18,8 +18,10 @@ not promise a release date.
 
 ## Planned
 
-- Detect client-side aimbots. The precision rule needs near-zero error against
-  the server's current target position and never fired in the evaluation.
+- Detect triggerbots. The reaction rule takes one sample per new target and
+  never collected enough in a 30 s fight.
+- Check the aim precision threshold against real human aim, not only the
+  simulated honest bot.
 - Integrate with a specific game's player lifecycle and production network.
 - Define production credential issuance plus certificate provisioning and rotation.
 - Evaluate thresholds on representative, consented gameplay data.

@@ -35,12 +35,14 @@ Changes to this project are recorded here.
   last held instead of 0.
 - The tick loop runs missed ticks instead of dropping them, so a busy host no
   longer fills input queues and disconnects honest players.
+- Aim precision is measured at the tick the client reports and counts near
+  perfect shots, so a lag-compensated aimbot is detected.
 - The admin listener accepts TLS session resumption and sends no-store,
   nosniff, HSTS and same-origin resource headers.
 
 ### Known issues
 
-- The aim precision and trigger timing rules did not catch the simulated aimbot.
+- The trigger timing rule did not catch the simulated triggerbot.
 - The tagged signing run has not happened.
 
 ## [0.1.0] - 2026-10-26

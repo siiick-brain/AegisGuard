@@ -132,7 +132,8 @@ T1 cheats not flagged at review within 5 s: 0
 
 `wall_clip` is the recorded name of a position claimed outside the world
 bounds. The arena has no internal walls. The simulator now calls it
-`out_of_bounds`.
+`out_of_bounds`. Aimbot and triggerbot need about 10 s or more of fighting,
+so a 6 s demo session reports them as misses.
 
 ## Evaluation
 
@@ -145,21 +146,23 @@ accuracy. Details, method and every miss are in
 |---|---|
 | T1 obvious speed, teleport, aim snap and flood flagged within 5 s | Met, 10 of 10 each |
 | T2 legitimate runs restricted or kicked | Met, 0 of 208 with no detection at all. The first of five runs restricted 13 |
-| T3 subtle cheats | Subtle aim snap, aimbot and triggerbot missed in every run. Subtle teleport in 4 of 10 |
+| T3 subtle cheats | Every aimbot run detected, in 10 to 25 s. Triggerbot and subtle aim snap missed in every run. Subtle teleport in 3 of 10 |
 | T4 single weak signal reaching disconnect | Met, 0 runs |
-| T5 tick p99 | Met, 2.10 ms at 16 clients. 5.10 ms at 32 and 8.40 ms at 64 with no overruns |
-| T6 headless round with three bots | Met, 70.5 s with matching scores. 13 of 13 repeats passed |
+| T5 tick p99 | Met, 1.50 ms at 16 clients. 2.60 ms at 32 and 4.60 ms at 64 with no overruns |
+| T6 headless round with three bots | Met, 65.2 s with matching scores. 13 of 13 repeats passed |
 | T7 correction p95 at 100 ms each way | Met, 0.088 units at 0 percent and 0.167 at 2 percent loss |
 
-Five evaluation runs are recorded. Fixes between them were found on
+Six evaluation runs are recorded. Fixes between them were found on
 calibration seeds or in a controlled load replay. No detector threshold was
 changed to match a result. The replay showed that host load had been slowing
 the server's tick clock, not delivery or detection.
 
 ![Detection rate per cheat and preset](docs/images/detection-rates.svg)
 
-The dedicated aim precision and trigger timing rules fired in none of the 270
-cheat runs, so aimbots are effectively undetected in this build.
+Aim precision is judged at the tick the client reports, as hit validation is.
+It caught 9 of 10 obvious aimbot runs. Noisier aimbots were caught by their
+instant snaps to each new target. The triggerbot was not detected, so treat
+trigger timing as undetected in this build.
 
 ## Spatial benchmark
 
@@ -227,7 +230,8 @@ For fuzz and sanitizer status see the
 
 ### Planned
 
-- Detect client-side aimbots, which the precision rule cannot see today.
+- Detect triggerbots. The reaction rule takes one sample per new target and
+  never collected enough in a 30 s fight.
 - Integrate with a specific game's player lifecycle and production network.
 - Define production credential issuance plus certificate provisioning and rotation.
 - Evaluate thresholds on representative, consented gameplay data.
