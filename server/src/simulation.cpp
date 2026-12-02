@@ -380,24 +380,37 @@ void Simulation::advance_match_round() {
     }
 }
 
-AimGeometry Simulation::aim_geometry(std::uint64_t player_id, double yaw) const noexcept {
+AimGeometry Simulation::aim_geometry(std::uint64_t player_id, double yaw,
+                                     std::optional<std::uint64_t> at_tick) const noexcept {
     const auto shooter = players_.find(player_id);
     if (shooter == players_.end() || shooter->second.health == 0 || !std::isfinite(yaw)) {
         return {};
     }
+    const std::map<std::uint64_t, Vec2>* history = nullptr;
+    if (at_tick) {
+        const auto snapshot = std::find_if(history_.begin(), history_.end(),
+            [&](const Snapshot& entry) { return entry.tick == *at_tick; });
+        if (snapshot != history_.end() && snapshot->living_players.contains(player_id)) {
+            history = &snapshot->living_players;
+        }
+    }
+    const auto position_of = [&](std::uint64_t id, Vec2 current) {
+        return history ? history->at(id) : current;
+    };
 
-    const Vec2 origin = shooter->second.position;
+    const Vec2 origin = position_of(player_id, shooter->second.position);
     const double direction_x = std::cos(yaw);
     const double direction_y = std::sin(yaw);
     double nearest = std::numeric_limits<double>::infinity();
     AimGeometry result;
     for (const auto& [id, target] : players_) {
-        if (id == player_id || target.health == 0 ||
+        if (id == player_id || target.health == 0 || (history && !history->contains(id)) ||
             (config_.deathmatch && (!match_connected_.contains(id) || spawn_protected(id)))) {
             continue;
         }
-        const double x = target.position.x - origin.x;
-        const double y = target.position.y - origin.y;
+        const Vec2 target_position = position_of(id, target.position);
+        const double x = target_position.x - origin.x;
+        const double y = target_position.y - origin.y;
         const double along = x * direction_x + y * direction_y;
         const double across = y * direction_x - x * direction_y;
         if (along <= config_.target_radius || along > config_.weapon_range ||

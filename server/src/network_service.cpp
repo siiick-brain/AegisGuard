@@ -850,9 +850,12 @@ bool NetworkService::Impl::Connection::observe_input(
             return false;
         }
     }
-    const auto geometry = owner_->simulation_.aim_geometry(id, input.movement.aim_angle_radians);
-    const auto observations = input_telemetry_->observe_aim(geometry,
-        (input.buttons & kFireButton) != 0, now);
+    // A shot is judged at the tick the client reports, like hit validation, so aim
+    // precision compares the client with what it saw rather than with the present.
+    const bool fired = (input.buttons & kFireButton) != 0;
+    const auto geometry = owner_->simulation_.aim_geometry(id, input.movement.aim_angle_radians,
+        fired ? std::optional<std::uint64_t>(input.tick_reference) : std::nullopt);
+    const auto observations = input_telemetry_->observe_aim(geometry, fired, now);
     if (!observations.precision && !observations.trigger_timing) {
         return true;
     }

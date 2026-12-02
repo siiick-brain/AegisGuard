@@ -213,6 +213,24 @@ TEST(SimulationTest, AimGeometryUsesTheNearestLivingServerTarget) {
     EXPECT_EQ(simulation.aim_geometry(1, std::numbers::pi).target_id, 0U);
 }
 
+TEST(SimulationTest, AimGeometryJudgesAimAtTheTickTheClientSaw) {
+    Simulation simulation;
+    ASSERT_EQ(simulation.add_player(1, {10.0, 10.0}), SimulationError::none);
+    ASSERT_EQ(simulation.add_player(2, {15.0, 10.0}), SimulationError::none);
+    const auto seen = simulation.tick();
+    const std::array inputs{PlayerInput{2, {0.0, 1.0}}};
+    for (int i = 0; i < 9; ++i) {
+        ASSERT_EQ(simulation.step(inputs), SimulationError::none);
+    }
+    // Aim straight at where target 2 stood at the tick the client reports. It has
+    // since moved 0.75 units sideways, beyond the 0.5 unit target radius.
+    const auto at_seen = simulation.aim_geometry(1, 0.0, seen);
+    EXPECT_EQ(at_seen.target_id, 2U);
+    EXPECT_NEAR(at_seen.signed_error, 0.0, 1e-12);
+    EXPECT_EQ(simulation.aim_geometry(1, 0.0).target_id, 0U);
+    EXPECT_EQ(simulation.aim_geometry(1, 0.0, simulation.tick() + 100).target_id, 0U);
+}
+
 TEST(SimulationTest, RewindUsesServerRecordedTargetPosition) {
     Simulation simulation;
     ASSERT_EQ(simulation.add_player(1, {10.0, 10.0}), SimulationError::none);

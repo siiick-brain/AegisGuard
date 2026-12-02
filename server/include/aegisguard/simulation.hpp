@@ -100,7 +100,10 @@ public:
     [[nodiscard]] std::uint64_t tick() const noexcept;
     [[nodiscard]] double fixed_delta_seconds() const noexcept;
     [[nodiscard]] Vec2 world_bounds() const noexcept;
-    [[nodiscard]] AimGeometry aim_geometry(std::uint64_t player_id, double yaw) const noexcept;
+    // With a tick still in the rewind history, positions come from that tick, the
+    // same ones fire validation uses. Otherwise current positions are used.
+    [[nodiscard]] AimGeometry aim_geometry(std::uint64_t player_id, double yaw,
+        std::optional<std::uint64_t> at_tick = std::nullopt) const noexcept;
     void set_match_connected(std::uint64_t id, bool connected);
     [[nodiscard]] bool deathmatch_enabled() const noexcept;
     [[nodiscard]] MatchPhase match_phase() const noexcept;
