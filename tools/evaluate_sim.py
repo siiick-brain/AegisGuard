@@ -32,6 +32,7 @@ DETECTION = re.compile(
     r"recommended=(?P<recommended>\w+) applied=(?P<applied>\w+)"
 )
 FIRST_PLAYER = 7
+AIM_CHEAT_SECONDS = 30.0
 
 
 def seeds() -> list[int]:
@@ -343,10 +344,13 @@ def cheat_plans(evaluation: list[int]) -> list[tuple[str, list[dict[str, Any]]]]
     for cheat in CHEATS:
         for preset in PRESETS:
             for index, seed in enumerate(evaluation):
+                # Aim cheats need many shots. Every kill also leaves a 3 s respawn gap.
+                duration = AIM_CHEAT_SECONDS if cheat in ("aimbot", "triggerbot") else 6.0
                 # One cheater plus one ordinary bot that serves as an aim target.
                 cohorts.append((f"{cheat}-{preset}-{index}", [
-                    {"run_id": f"{cheat}-{preset}-{seed}", "seed": seed, "cheat": cheat, "preset": preset},
-                    {"run_id": f"target-{cheat}-{preset}-{seed}", "seed": seed + 1},
+                    {"run_id": f"{cheat}-{preset}-{seed}", "seed": seed, "cheat": cheat, "preset": preset,
+                     "duration_s": duration},
+                    {"run_id": f"target-{cheat}-{preset}-{seed}", "seed": seed + 1, "duration_s": duration},
                 ]))
     return cohorts
 

@@ -24,6 +24,8 @@ MAX_SPEED = float(CONSTANTS["max_speed"])
 WORLD = float(CONSTANTS["world_width"])
 SEND_HZ = 60
 YAW_STEPS = 65536 / (2 * math.pi)
+# The server's default SimulationConfig::weapon_range. Shots beyond it cannot hit.
+WEAPON_RANGE = 20.0
 SNAPSHOT_KIND = 4
 EVENT_KIND = 5
 
@@ -158,9 +160,9 @@ class View:
 
     def estimated_tick(self) -> int:
         with self.lock:
-            # Fire references the interpolated past, about 100 ms (six ticks) behind.
-            elapsed = (time.monotonic() - self.tick_at) * SEND_HZ if self.tick_at else 0
-            return max(0, int(self.tick + elapsed) - 6)
+            # Bots aim at positions from the latest snapshot, so a shot names that
+            # snapshot's tick. The server rewinds to it, as lag compensation intends.
+            return self.tick
 
 
 def frame(kind: int, sequence: int, payload: bytes) -> bytes:
@@ -190,6 +192,8 @@ class Bot:
 
     def __init__(self, plan: Plan, view: View, result: Result) -> None:
         self.plan, self.view, self.result = plan, view, result
+        # An aim cheat is only useful in a fight, so its user closes on opponents.
+        self.hunt = plan.hunt or plan.cheat in ("aimbot", "triggerbot")
         self.rng = Random(f"{plan.seed}:{plan.player_id}:{plan.cheat}:{plan.preset}")
         self.link = Random(f"{plan.seed}:{plan.player_id}:link")
         self.waypoint = self.pick_waypoint()
@@ -229,12 +233,12 @@ class Bot:
             return []
         others = {pid: pos for pid, pos in players.items() if pid != self.plan.player_id}
         nearest = min(others, key=lambda pid: math.dist(me, others[pid]), default=None)
-        if self.plan.hunt and nearest is not None:
+        if self.hunt and nearest is not None:
             self.waypoint = others[nearest]
         elif math.dist(me, self.waypoint) < 2.0:
             self.waypoint = self.pick_waypoint()
         heading = angle_to(me, self.waypoint)
-        close = self.plan.hunt and nearest is not None and math.dist(me, others[nearest]) < 6.0
+        close = self.hunt and nearest is not None and math.dist(me, others[nearest]) < 6.0
         move = (0, 0) if close else (int(1000 * math.cos(heading)), int(1000 * math.sin(heading)))
 
         if nearest is not None and math.dist(me, others[nearest]) < 25.0:
@@ -259,9 +263,9 @@ class Bot:
             self.inject("aim_snap", degrees=strength)
 
         fire = False
-        if self.target is not None:
+        if self.target is not None and math.dist(me, others[self.target]) <= WEAPON_RANGE:
             error = abs(wrap(angle_to(me, others[self.target]) - self.yaw))
-            aligned = error < (0.03 if self.plan.hunt else 0.08)
+            aligned = error < (0.03 if self.hunt else 0.08)
             self.aligned_ticks = self.aligned_ticks + 1 if aligned else 0
             if cheating and self.plan.cheat == "triggerbot":
                 fire = aligned and self.aligned_ticks > strength and elapsed - self.last_fire > 0.12
