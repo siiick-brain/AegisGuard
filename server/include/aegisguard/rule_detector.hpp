@@ -37,6 +37,9 @@ enum class RecommendedAction {
 
 struct RuleDetectorConfig {
     std::uint64_t window_ticks{120};
+    // Aim precision and trigger timing each summarise 8 shots, so they arrive tens
+    // of seconds apart. 3600 ticks is 60 s at 60 Hz.
+    std::uint64_t statistical_window_ticks{3600};
     std::size_t review_threshold{2};
     std::size_t throttle_threshold{4};
     std::size_t disconnect_threshold{6};

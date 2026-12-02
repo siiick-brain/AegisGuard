@@ -22,6 +22,11 @@ RecommendedAction recommended_action(
     return RecommendedAction::observe;
 }
 
+bool is_statistical(RuleSignal signal) noexcept {
+    return signal == RuleSignal::aim_precision_anomaly ||
+           signal == RuleSignal::trigger_timing_anomaly;
+}
+
 }  // namespace
 
 std::string_view rule_signal_id(RuleSignal signal) noexcept {
@@ -69,7 +74,7 @@ std::string_view rule_signal_description(RuleSignal signal) noexcept {
 }
 
 RuleDetector::RuleDetector(RuleDetectorConfig config) : config_(config) {
-    if (config_.window_ticks == 0 ||
+    if (config_.window_ticks == 0 || config_.statistical_window_ticks < config_.window_ticks ||
         config_.review_threshold == 0 ||
         config_.review_threshold >= config_.throttle_threshold ||
         config_.throttle_threshold >= config_.disconnect_threshold ||
@@ -114,9 +119,14 @@ RuleObservationResult RuleDetector::observe(
         player_history.history_truncated || truncated;
 
     auto& signal_ticks = player_history.ticks_by_signal[signal];
-    signal_ticks.push_back(tick);
-    if (signal_ticks.size() > config_.disconnect_threshold) {
-        signal_ticks.pop_front();
+    // A statistical aim signal summarises 8 shots, so it counts as two observations:
+    // one window reaches review and disconnect still needs a second rule.
+    const int weight = is_statistical(signal) ? 2 : 1;
+    for (int copy = 0; copy < weight; ++copy) {
+        signal_ticks.push_back(tick);
+        if (signal_ticks.size() > config_.disconnect_threshold) {
+            signal_ticks.pop_front();
+        }
     }
     const std::size_t count = signal_ticks.size();
     const bool corroborated = count >= config_.disconnect_threshold &&
@@ -147,9 +157,11 @@ void RuleDetector::prune(std::uint64_t tick) {
         for (auto signal = player->second.ticks_by_signal.begin();
              signal != player->second.ticks_by_signal.end();) {
             auto& signal_ticks = signal->second;
+            const auto window = is_statistical(signal->first)
+                ? config_.statistical_window_ticks : config_.window_ticks;
             while (!signal_ticks.empty() &&
                    tick >= signal_ticks.front() &&
-                   tick - signal_ticks.front() > config_.window_ticks) {
+                   tick - signal_ticks.front() > window) {
                 signal_ticks.pop_front();
             }
             if (signal_ticks.empty()) {

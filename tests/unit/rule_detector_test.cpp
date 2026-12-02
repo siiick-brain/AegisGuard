@@ -68,6 +68,34 @@ TEST(RuleDetectorTest, ProgressesRecommendationsForRepeatedSignals) {
     EXPECT_EQ(sixth.finding->applied_action, RecommendedAction::observe);
 }
 
+TEST(RuleDetectorTest, StatisticalAimSignalsWeighDoubleAcrossALongerWindow) {
+    RuleDetector detector;
+    // Each aim signal already summarises 8 shots, so one reaches review and a second
+    // tens of seconds later still corroborates it.
+    const auto first = detector.observe(5, RuleSignal::trigger_timing_anomaly, 0);
+    ASSERT_TRUE(first.finding);
+    EXPECT_EQ(first.finding->recommended_action, RecommendedAction::review);
+    const auto second = detector.observe(5, RuleSignal::trigger_timing_anomaly, 1800);
+    ASSERT_TRUE(second.finding);
+    EXPECT_EQ(second.finding->recommended_action, RecommendedAction::throttle);
+
+    ASSERT_TRUE(detector.observe(6, RuleSignal::speed_exceeded, 0).finding);
+    const auto speed = detector.observe(6, RuleSignal::speed_exceeded, 1800);
+    ASSERT_TRUE(speed.finding);
+    EXPECT_EQ(speed.finding->recommended_action, RecommendedAction::observe);
+
+    ASSERT_TRUE(detector.observe(7, RuleSignal::aim_precision_anomaly, 0).finding);
+    const auto stale = detector.observe(7, RuleSignal::aim_precision_anomaly, 3601);
+    ASSERT_TRUE(stale.finding);
+    EXPECT_EQ(stale.finding->recommended_action, RecommendedAction::review);
+
+    for (std::uint64_t tick = 0; tick < 10; ++tick) {
+        const auto alone = detector.observe(8, RuleSignal::trigger_timing_anomaly, tick);
+        ASSERT_TRUE(alone.finding);
+        EXPECT_NE(alone.finding->recommended_action, RecommendedAction::disconnect);
+    }
+}
+
 TEST(RuleDetectorTest, OneSignalNeverRecommendsDisconnect) {
     for (const auto signal : {RuleSignal::movement_out_of_range, RuleSignal::replayed_sequence,
          RuleSignal::movement_rate_exceeded, RuleSignal::speed_exceeded,
