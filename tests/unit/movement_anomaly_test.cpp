@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
+
 #include <algorithm>
 #include <limits>
 #include <optional>
@@ -405,6 +407,22 @@ TEST(InputTelemetryTest, ReportsRepeatedEarlyAcquisitionsAndAcceptsNormalReactio
         EXPECT_FALSE(ordinary.observe_aim({7, 0.01, true}, true,
                      when + std::chrono::milliseconds(120)).trigger_timing);
     }
+}
+
+TEST(InputTelemetryTest, ReportsFastReactionsDespiteJitterAndOneSlowShot) {
+    InputTelemetry triggerbot({});
+    const auto start = Clock::time_point{};
+    // Network jitter spreads the measured reactions. One reaction is human slow.
+    const std::array<int, 8> reaction_ms{12, 85, 40, 260, 66, 18, 90, 51};
+    bool reported = false;
+    for (std::size_t index = 0; index < reaction_ms.size(); ++index) {
+        const auto aligned = start + std::chrono::milliseconds(1000 * static_cast<int>(index));
+        EXPECT_FALSE(triggerbot.observe_aim({}, false, aligned - std::chrono::milliseconds(20)).trigger_timing);
+        EXPECT_FALSE(triggerbot.observe_aim({7, 0.01, true}, false, aligned).trigger_timing);
+        reported = triggerbot.observe_aim({7, 0.01, true}, true,
+            aligned + std::chrono::milliseconds(reaction_ms[index])).trigger_timing || reported;
+    }
+    EXPECT_TRUE(reported);
 }
 
 TEST(InputTelemetryTest, RepeatedShotsAtAStationaryTargetDoNotRaiseAimSignals) {

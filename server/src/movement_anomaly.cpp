@@ -214,17 +214,16 @@ AimObservations InputTelemetry::observe_aim(
 
     if (!recorded_reaction_) {
         recorded_reaction_ = true;
-        const double elapsed = std::chrono::duration<double>(now - first_aligned_).count();
-        if (elapsed > 0.065) {
+        // Server receipt time from the crosshair reaching the target to the shot. The
+        // client cannot fake it. At least 7 of 8 reactions at 100 ms or less is
+        // faster than human visual reaction. A count also tolerates network jitter.
+        reaction_seconds_[reaction_count_++] =
+            std::chrono::duration<double>(now - first_aligned_).count();
+        if (reaction_count_ == reaction_seconds_.size()) {
+            const auto fast = std::count_if(reaction_seconds_.begin(), reaction_seconds_.end(),
+                [](double seconds) { return seconds <= 0.1; });
+            result.trigger_timing = fast >= 7;
             reaction_count_ = 0;
-        } else {
-            reaction_seconds_[reaction_count_++] = elapsed;
-            if (reaction_count_ == reaction_seconds_.size()) {
-                const auto [shortest, longest] = std::minmax_element(
-                    reaction_seconds_.begin(), reaction_seconds_.end());
-                result.trigger_timing = *longest - *shortest <= 0.012;
-                reaction_count_ = 0;
-            }
         }
     }
     return result;
