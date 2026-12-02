@@ -200,13 +200,13 @@ class Bot:
         self.yaw = 0.0
         self.turn_rate = self.rng.uniform(5.0, 9.0)
         self.target: int | None = None
-        self.acquired_at = 0.0
         self.reaction_s = self.rng.uniform(0.2, 0.35)
         self.last_fire = 0.0
         self.sequence = 0
         self.offset = (0.0, 0.0)
         self.clock_offset = 0
         self.aligned_ticks = 0
+        self.aligned_at = 0.0
 
     def pick_waypoint(self) -> tuple[float, float]:
         return self.rng.uniform(0.2 * WORLD, 0.8 * WORLD), self.rng.uniform(0.2 * WORLD, 0.8 * WORLD)
@@ -243,7 +243,7 @@ class Bot:
 
         if nearest is not None and math.dist(me, others[nearest]) < 25.0:
             if nearest != self.target:
-                self.target, self.acquired_at = nearest, elapsed
+                self.target = nearest
             desired = angle_to(me, others[nearest])
         else:
             self.target = None
@@ -266,6 +266,11 @@ class Bot:
         if self.target is not None and math.dist(me, others[self.target]) <= WEAPON_RANGE:
             error = abs(wrap(angle_to(me, others[self.target]) - self.yaw))
             aligned = error < (0.03 if self.hunt else 0.08)
+            if aligned and not self.aligned_ticks:
+                # A person reacts to the crosshair reaching the target, not to first
+                # seeing it. Each reaction takes a fresh 180 to 350 ms.
+                self.aligned_at = elapsed
+                self.reaction_s = self.rng.uniform(0.18, 0.35)
             self.aligned_ticks = self.aligned_ticks + 1 if aligned else 0
             if cheating and self.plan.cheat == "triggerbot":
                 fire = aligned and self.aligned_ticks > strength and elapsed - self.last_fire > 0.12
@@ -274,7 +279,7 @@ class Bot:
             elif cheating and self.plan.cheat == "aimbot":
                 fire = elapsed - self.last_fire > 0.12
             else:
-                fire = (aligned and elapsed - self.acquired_at > self.reaction_s
+                fire = (aligned and elapsed - self.aligned_at > self.reaction_s
                         and elapsed - self.last_fire > self.rng.uniform(0.35, 0.7))
         if fire:
             self.last_fire = elapsed

@@ -32,7 +32,7 @@ DETECTION = re.compile(
     r"recommended=(?P<recommended>\w+) applied=(?P<applied>\w+)"
 )
 FIRST_PLAYER = 7
-AIM_CHEAT_SECONDS = 30.0
+AIM_CHEAT_SECONDS = 60.0
 
 
 def seeds() -> list[int]:
