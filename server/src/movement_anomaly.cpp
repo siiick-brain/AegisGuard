@@ -187,11 +187,9 @@ AimObservations InputTelemetry::observe_aim(
     AimGeometry geometry, bool fired, Clock::time_point now) noexcept {
     if (geometry.target_id == 0 || !geometry.target_moving ||
         !std::isfinite(geometry.signed_error)) {
+        // A shot with no moving target in reach says nothing about aim. Resetting
+        // here let a cheater erase precision evidence with one blank shot.
         aim_target_ = 0;
-        if (fired) {
-            aim_count_ = 0;
-            reaction_count_ = 0;
-        }
         return {};
     }
     if (geometry.target_id != aim_target_ || now < first_aligned_) {
@@ -206,15 +204,11 @@ AimObservations InputTelemetry::observe_aim(
     AimObservations result;
     aim_errors_[aim_count_++] = geometry.signed_error;
     if (aim_count_ == aim_errors_.size()) {
-        const double mean = std::accumulate(aim_errors_.begin(), aim_errors_.end(), 0.0) /
-                            static_cast<double>(aim_errors_.size());
-        const double square_deviations = std::accumulate(
-            aim_errors_.begin(), aim_errors_.end(), 0.0, [mean](double sum, double error) {
-                const double deviation = error - mean;
-                return sum + deviation * deviation;
-            });
-        result.precision = std::abs(mean) <= 0.002 &&
-            square_deviations <= 0.0000001 * static_cast<double>(aim_errors_.size());
+        // At least 6 of 8 on-target shots within 1 mrad of the target centre, judged at
+        // the reported tick. A count tolerates one stray shot that a mean would not.
+        const auto near_perfect = std::count_if(aim_errors_.begin(), aim_errors_.end(),
+            [](double error) { return std::abs(error) <= 0.001; });
+        result.precision = near_perfect >= 6;
         aim_count_ = 0;
     }
 

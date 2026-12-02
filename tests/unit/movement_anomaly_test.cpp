@@ -355,6 +355,41 @@ TEST(InputTelemetryTest, ReportsConsistentCenterAimAndAcceptsVaryingAim) {
     }
 }
 
+TEST(InputTelemetryTest, OneStrayShotDoesNotHideNearPerfectAim) {
+    InputTelemetry aimbot({});
+    InputTelemetry steady_human({});
+    const auto start = Clock::time_point{};
+    bool aimbot_reported = false;
+    for (int index = 0; index < 8; ++index) {
+        const auto when = start + std::chrono::milliseconds(150 * index);
+        // The first shot of an engagement lands wide. The rest are near perfect.
+        const double aimbot_error = index == 0 ? 0.0237 : (index % 2 == 0 ? 0.0002 : -0.0001);
+        aimbot_reported = aimbot.observe_aim({7, aimbot_error, true}, true, when).precision || aimbot_reported;
+        // Tight but human aim: every shot a few milliradians off centre.
+        const double human_error = index % 2 == 0 ? 0.003 : -0.004;
+        EXPECT_FALSE(steady_human.observe_aim({7, human_error, true}, true, when).precision);
+    }
+    EXPECT_TRUE(aimbot_reported);
+}
+
+TEST(InputTelemetryTest, BlankShotsDoNotEraseAimEvidence) {
+    InputTelemetry interleaved({});
+    InputTelemetry human({});
+    const auto start = Clock::time_point{};
+    bool reported = false;
+    for (int index = 0; index < 8; ++index) {
+        const auto when = start + std::chrono::milliseconds(200 * index);
+        // A shot at nothing, such as a dead or out-of-range target, between hits.
+        EXPECT_FALSE(interleaved.observe_aim({}, true, when).precision);
+        reported = interleaved.observe_aim({7, 0.0001, true}, true,
+            when + std::chrono::milliseconds(100)).precision || reported;
+        EXPECT_FALSE(human.observe_aim({}, true, when).precision);
+        EXPECT_FALSE(human.observe_aim({7, index % 2 == 0 ? 0.02 : -0.02, true}, true,
+            when + std::chrono::milliseconds(100)).precision);
+    }
+    EXPECT_TRUE(reported);
+}
+
 TEST(InputTelemetryTest, ReportsRepeatedEarlyAcquisitionsAndAcceptsNormalReactions) {
     InputTelemetry fast({});
     InputTelemetry ordinary({});
