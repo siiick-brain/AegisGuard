@@ -38,7 +38,7 @@ Run `./scripts/verify-skills.ps1 -Strict` to check every row.
 | 30 | SBOM and release workflow valid | Verified | artifacts/logs/actionlint.log |
 | 31 | Cross-project documents | Verified | SECURITY.md |
 | 32 | Hygiene: authors, trailers, tooling files, gitleaks and style | Verified | artifacts/logs/hygiene.log |
-| 33 | Tool and TDD logs have an entry per mapped tool | Verified | private/tool-log.md |
+| 33 | Test-first log records red and green steps | Verified | private/tdd-log.md |
 | 34 | Images present and linked | Verified | docs/images/gameplay.gif |
 | 35 | Match rules tests | Verified | tests/unit/simulation_test.cpp |
 | 36 | Enforcement notices reach the client | Verified | tests/unit/network_service_test.cpp |

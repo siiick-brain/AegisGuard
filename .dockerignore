@@ -1,6 +1,5 @@
 .git
 .github
-.agents
 .cache
 .venv
 build
@@ -9,7 +8,6 @@ out
 private
 secrets
 artifacts
-skills
 __pycache__
 *.py[cod]
 *.log
