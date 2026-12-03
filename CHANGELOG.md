@@ -37,12 +37,14 @@ Changes to this project are recorded here.
   longer fills input queues and disconnects honest players.
 - Aim precision is measured at the tick the client reports and counts near
   perfect shots, so a lag-compensated aimbot is detected.
+- Trigger reactions are timed on the server clock against the reported tick,
+  and statistical aim signals count double in a 60 s window.
 - The admin listener accepts TLS session resumption and sends no-store,
   nosniff, HSTS and same-origin resource headers.
 
 ### Known issues
 
-- The trigger timing rule did not catch the simulated triggerbot.
+- The trigger timing rule caught 3 of 10 subtle triggerbot runs.
 - The tagged signing run has not happened.
 
 ## [0.1.0] - 2026-10-26

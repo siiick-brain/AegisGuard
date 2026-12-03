@@ -145,14 +145,14 @@ accuracy. Details, method and every miss are in
 | Threshold | Result |
 |---|---|
 | T1 obvious speed, teleport, aim snap and flood flagged within 5 s | Met, 10 of 10 each |
-| T2 legitimate runs restricted or kicked | Met, 0 of 208 with no detection at all. The first of five runs restricted 13 |
-| T3 subtle cheats | Every aimbot run detected, in 10 to 25 s. Triggerbot and subtle aim snap missed in every run. Subtle teleport in 3 of 10 |
+| T2 legitimate runs restricted or kicked | Met, 0 of 208. On battery after a standby 27 reached review. The first run restricted 13 |
+| T3 subtle cheats | Every aimbot run detected. Triggerbot detected in 9, 6 and 3 of 10 obvious, moderate and subtle runs. Subtle aim snap missed in every run |
 | T4 single weak signal reaching disconnect | Met, 0 runs |
-| T5 tick p99 | Met, 1.50 ms at 16 clients. 2.60 ms at 32 and 4.60 ms at 64 with no overruns |
-| T6 headless round with three bots | Met, 65.2 s with matching scores. 13 of 13 repeats passed |
-| T7 correction p95 at 100 ms each way | Met, 0.088 units at 0 percent and 0.167 at 2 percent loss |
+| T5 tick p99 | Met, 5.00 ms at 16 clients on battery. 1.50 ms on mains power in the previous run |
+| T6 headless round with three bots | Met, 66.5 s with matching scores. 10 of 10 repeats passed with the host awake |
+| T7 correction p95 at 100 ms each way | Met, 0.083 units at 0 percent and 0.167 at 2 percent loss |
 
-Six evaluation runs are recorded. Fixes between them were found on
+Eight evaluation runs are recorded. Fixes between them were found on
 calibration seeds or in a controlled load replay. No detector threshold was
 changed to match a result. The replay showed that host load had been slowing
 the server's tick clock, not delivery or detection.
@@ -160,9 +160,9 @@ the server's tick clock, not delivery or detection.
 ![Detection rate per cheat and preset](docs/images/detection-rates.svg)
 
 Aim precision is judged at the tick the client reports, as hit validation is.
-It caught 9 of 10 obvious aimbot runs. Noisier aimbots were caught by their
-instant snaps to each new target. The triggerbot was not detected, so treat
-trigger timing as undetected in this build.
+It caught 10 of 10 obvious aimbot runs. Noisier aimbots were caught by their
+instant snaps to each new target. Trigger timing, judged on the server clock,
+caught most triggerbots within a 60 s fight but only 3 of 10 subtle ones.
 
 ## Spatial benchmark
 
@@ -230,8 +230,8 @@ For fuzz and sanitizer status see the
 
 ### Planned
 
-- Detect triggerbots. The reaction rule takes one sample per new target and
-  never collected enough in a 30 s fight.
+- Detect subtle triggerbots faster. Each reaction sample needs a new target
+  alignment, so detection takes 15 to 59 s and caught 3 of 10 subtle runs.
 - Integrate with a specific game's player lifecycle and production network.
 - Define production credential issuance plus certificate provisioning and rotation.
 - Evaluate thresholds on representative, consented gameplay data.

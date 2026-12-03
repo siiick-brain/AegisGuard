@@ -25,7 +25,7 @@ follow T1: speed factor 2.0, a jump of 0.83 world units (ten times the 5/60
 unit one-tick displacement), a 120 degree snap and five times the 60 per
 second movement rate.
 
-## Six runs
+## Eight runs
 
 Every fix below was found and checked on the calibration seeds or in a
 controlled replay. Each evaluation run then measured the evaluation seeds
@@ -38,7 +38,9 @@ once. No detector threshold was changed to match a result.
 | 3 | Desync judged against the authoritative track | T1 and T2 met |
 | 4 | Aim kept across reconnects and bots clear state on reconnect | T1 and T2 met. 11 legitimate runs reached review on a busy host |
 | 5 | The tick loop catches up missed ticks | T1 and T2 met. No legitimate run raised any detection |
-| 6 | Aim judged at the reported tick, a count-based precision rule and realistic aim cheats | T1 and T2 met. Every aimbot run detected. This is the current result |
+| 6 | Aim judged at the reported tick, a count-based precision rule and realistic aim cheats | T1 and T2 met. Every aimbot run detected |
+| 7 | Trigger timing judged at the reported tick with a count rule, weighted statistical signals, human reaction for honest bots and 60 s aim runs | Triggerbot first detected. The host entered standby during the run, so treat it as superseded |
+| 8 | Same code as run 7 | T1 to T7 met. This is the current result. See host conditions below |
 
 The run 1 false positives had two causes. The desync check compared claims
 sent before a respawn with the new spawn point. The simulator also replayed
@@ -50,12 +52,25 @@ against the last 64 authoritative positions at 0.5 units. An honest client
 claims a position the server held, so lag no longer counts as drift. Run 4
 followed a T6 match where bots looped through reconnects. The server forgot
 each player's aim on disconnect and judged the next first input against 0
-radians. Run 5 followed the load experiment below. Run 6 followed the aim
+radians. Run 5 followed the load experiment below. Runs 6 to 8 followed the aim
 investigation below.
 
-Run outputs: `artifacts/eval-run1/` through `artifacts/eval-run6/`, with the
+Run outputs: `artifacts/eval-run1/` through `artifacts/eval-run8/`, with the
 current copy in `artifacts/eval/` and its log in
 `artifacts/logs/evaluation-run.log`.
+
+## Host conditions
+
+All runs share one Windows laptop with the server. Runs 7 and 8 overlapped
+Modern Standby, which suspends every process and later shows up as a jump of
+many ticks. The Windows System log records standby inside run 8 from 20:25:28
+to 20:27:34 local time. During run 8 the laptop was also on battery with the
+CPU at 1.7 of 2.2 GHz. 22 run 8 runs overlapped the standby window. Excluding them
+does not change any detection count beyond one obvious triggerbot run. The
+legitimate cohort started after the standby and still reached review in 27
+runs through `movement_intent_queue_full`, against 0 in runs 5 and 6 on mains
+power. The 64 client scale cohort overran 93 ticks against 0 before. Read the
+run 8 legitimate and scale numbers as results on a degraded host.
 
 ## Load sensitivity
 
@@ -109,61 +124,78 @@ about 16 near-perfect shots. Every kill also leaves the target dead for 3 s.
 On calibration seeds the obvious aimbot was flagged in 5 of 5 runs and 128
 honest bots raised no detection.
 
-In run 6 every aimbot run was detected, between 9.7 and 25.3 s after the cheat
-started. The precision rule fired in 9 of 10 obvious runs and in none of the
-subtle or moderate runs, whose added aim noise of 0.03 and 0.01 radians is far
-above 1 mrad. Those were caught by `aim_snap_exceeded`, because the aimbot
-turns instantly to each new target. The triggerbot was not detected at any
-strength. Its rule needs 8 fast and consistent reactions. It takes one
-reaction sample per new target, which a 30 s fight does not supply. The few
-aimbot and triggerbot detections in run 1 came from the input bursts that run
-2 removed.
+In runs 6 to 8 every aimbot run was detected. The precision rule fired in 9 of
+10 obvious runs in run 6 and 10 of 10 in run 8. Subtle and moderate aimbots add
+aim noise of 0.03 and 0.01 radians, far above 1 mrad. They were caught by
+`aim_snap_exceeded`, because the aimbot turns instantly to each new target.
+
+The triggerbot needed three more changes, again found on calibration seeds.
+
+- Reaction time was measured against current positions and required 8
+  reactions under 65 ms within 12 ms of each other, which network jitter alone
+  breaks. Every input is now judged at its reported tick. At least 7 of 8
+  reactions at 100 ms or less now raise the signal. The time comes from the server
+  clock, which the client cannot fake.
+- Each aim signal already summarises 8 shots, so two arrive tens of seconds
+  apart and never met inside the 2 s observation window. Precision and trigger
+  signals now count as two observations in a 60 s window. Disconnect still
+  needs a second rule.
+- The honest bot fired the moment its crosshair reached a target, which is
+  what a triggerbot does. It now waits a fresh 180 to 350 ms after each
+  alignment. Aim cheat runs last 60 s so a triggerbot fires enough reactions
+  to judge.
+
+In run 8 the trigger timing rule detected 9 of 10 obvious, 6 of 10 moderate
+and 3 of 10 subtle triggerbot runs, after 15 to 59 s. Each detection needs about
+8 kills. Every kill also leaves the target dead for 3 s, so detection is slow.
+The few aimbot and triggerbot detections in run 1 came from the input bursts
+that run 2 removed.
 
 ## Results by threshold
 
-| Threshold | Run 6 | Runs 1 / 2 / 3 / 4 / 5 |
+| Threshold | Run 8 | Runs 1 / 2 / 3 / 4 / 5 / 6 |
 |---|---|---|
-| T1 obvious cheats flagged within 5 s | Met. Speed, teleport, aim snap and flood 10 of 10 each | Met / missed (teleport 6) / met / met / met |
-| T2 legitimate runs at restrict or above | Met. 0 of 208 | 13 / 0 / 0 / 0 / 0 |
-| T2 legitimate runs kicked | Met. 0 of 208 | 0 / 0 / 0 / 0 / 0 |
+| T1 obvious cheats flagged within 5 s | Met. Speed, teleport, aim snap and flood 10 of 10 each | Met / missed (teleport 6) / met / met / met / met |
+| T2 legitimate runs at restrict or above | Met. 0 of 208. 27 reached review on the degraded host | 13 / 0 / 0 / 0 / 0 / 0 |
+| T2 legitimate runs kicked | Met. 0 of 208 | 0 / 0 / 0 / 0 / 0 / 0 |
 | T3 subtle cheats | Reported. Misses listed below | Reported |
-| T4 one weak signal reaching disconnect | Met. 0 runs | 0 / 0 / 0 / 0 / 0 |
-| T5 tick p99 with 16 clients at 60 Hz | Met. 1.50 ms against 16.6 ms | 3.75 / 1.55 / 1.80 / 3.95 / 2.10 ms |
-| T6 headless round with 3 bots and matching scores | Met. 65.2 s, 0 mismatches | Met in each recorded run |
-| T7 correction p95 at 100 ms and 0 percent loss | Met. 0.088 world units against 0.25 | 0.167 / 0.083 / 0.167 / 0.084 / 0.088 |
+| T4 one weak signal reaching disconnect | Met. 0 runs | 0 / 0 / 0 / 0 / 0 / 0 |
+| T5 tick p99 with 16 clients at 60 Hz | Met. 5.00 ms against 16.6 ms | 3.75 / 1.55 / 1.80 / 3.95 / 2.10 / 1.50 ms |
+| T6 headless round with 3 bots and matching scores | Met. 66.5 s, 0 mismatches | Met in each recorded run |
+| T7 correction p95 at 100 ms and 0 percent loss | Met. 0.083 world units against 0.25 | 0.167 / 0.083 / 0.167 / 0.084 / 0.088 / 0.088 |
 | T7 correction p95 at 100 ms and 2 percent loss | Met. 0.167 world units against 0.5 | 0.167 in every run |
 
 ## Cheat runs
 
-| Cheat | Preset | Run 6 detected | Within 5 s | Runs 1 / 2 / 3 / 4 / 5 detected | Time to detect p50 / p95 (ms) | Highest action | Kicked |
+| Cheat | Preset | Run 8 detected | Within 5 s | Runs 1 to 7 detected | Time to detect p50 / p95 (ms) | Highest action | Kicked |
 |---|---|---:|---:|---|---|---|---:|
-| aim_snap | moderate | 0 of 10 | 0 | 8 / 0 / 1 / 0 / 0 | not detected | observe | 0 |
-| aim_snap | obvious | 10 of 10 | 10 | 10 / 10 / 10 / 10 / 10 | 105 / 286 | throttle | 0 |
-| aim_snap | subtle | 0 of 10 | 0 | 6 / 0 / 0 / 0 / 0 | not detected | none | 0 |
-| aimbot | moderate | 10 of 10 | 0 | 0 / 0 / 0 / 0 / 0 | 13226 / 13419 | throttle | 0 |
-| aimbot | obvious | 10 of 10 | 0 | 0 / 0 / 0 / 0 / 0 | 13258 / 13507 | throttle | 0 |
-| aimbot | subtle | 10 of 10 | 0 | 3 / 0 / 0 / 0 / 0 | 13326 / 21315 | throttle | 0 |
-| clock_jump | moderate | 6 of 10 | 6 | 7 / 8 / 8 / 8 / 9 | 544 / 2976 | throttle | 0 |
-| clock_jump | obvious | 4 of 10 | 4 | 6 / 6 / 6 / 5 / 5 | 20 / 542 | throttle | 0 |
-| clock_jump | subtle | 8 of 10 | 8 | 9 / 10 / 7 / 8 / 8 | 22 / 1614 | throttle | 0 |
-| flood | moderate | 10 of 10 | 10 | 10 / 10 / 10 / 10 / 10 | 318 / 335 | throttle | 0 |
-| flood | obvious | 10 of 10 | 10 | 10 / 10 / 10 / 10 / 10 | 188 / 205 | disconnect | 10 |
-| flood | subtle | 10 of 10 | 10 | 10 / 10 / 10 / 10 / 10 | 969 / 1137 | throttle | 0 |
-| out_of_bounds | moderate | 10 of 10 | 10 | 10 / 10 / 10 / 10 / 10 | 101 / 118 | throttle | 0 |
-| out_of_bounds | obvious | 10 of 10 | 10 | 10 / 10 / 10 / 10 / 10 | 98 / 108 | throttle | 0 |
-| out_of_bounds | subtle | 10 of 10 | 10 | 10 / 10 / 10 / 10 / 10 | 103 / 135 | throttle | 0 |
-| replay | moderate | 10 of 10 | 10 | 10 / 10 / 10 / 10 / 10 | 408 / 418 | throttle | 0 |
-| replay | obvious | 10 of 10 | 10 | 10 / 10 / 10 / 10 / 10 | 153 / 163 | throttle | 0 |
-| replay | subtle | 10 of 10 | 10 | 10 / 10 / 10 / 10 / 10 | 1082 / 1091 | review | 0 |
-| speed | moderate | 10 of 10 | 10 | 10 / 10 / 10 / 10 / 10 | 348 / 372 | disconnect | 6 |
-| speed | obvious | 10 of 10 | 10 | 10 / 10 / 10 / 10 / 10 | 182 / 191 | disconnect | 9 |
-| speed | subtle | 10 of 10 | 10 | 10 / 10 / 10 / 10 / 10 | 736 / 748 | disconnect | 6 |
-| teleport | moderate | 10 of 10 | 10 | 3 / 4 / 10 / 10 / 10 | 613 / 2496 | disconnect | 1 |
-| teleport | obvious | 10 of 10 | 10 | 10 / 6 / 10 / 10 / 10 | 86 / 2273 | disconnect | 2 |
-| teleport | subtle | 7 of 10 | 7 | 4 / 0 / 7 / 6 / 6 | 2214 / 3627 | throttle | 0 |
-| triggerbot | moderate | 0 of 10 | 0 | 8 / 0 / 0 / 0 / 0 | not detected | none | 0 |
-| triggerbot | obvious | 0 of 10 | 0 | 3 / 0 / 0 / 0 / 0 | not detected | none | 0 |
-| triggerbot | subtle | 0 of 10 | 0 | 2 / 0 / 0 / 0 / 0 | not detected | none | 0 |
+| aim_snap | moderate | 0 of 10 | 0 | 8 / 0 / 1 / 0 / 0 / 0 / 0 | not detected | none | 0 |
+| aim_snap | obvious | 10 of 10 | 10 | 10 / 10 / 10 / 10 / 10 / 10 / 10 | 193 / 346 | throttle | 0 |
+| aim_snap | subtle | 0 of 10 | 0 | 6 / 0 / 0 / 0 / 0 / 0 / 0 | not detected | none | 0 |
+| aimbot | moderate | 10 of 10 | 1 | 0 / 0 / 0 / 0 / 0 / 10 / 10 | 15375 / 18932 | throttle | 0 |
+| aimbot | obvious | 10 of 10 | 1 | 0 / 0 / 0 / 0 / 0 / 10 / 10 | 13351 / 18890 | disconnect | 2 |
+| aimbot | subtle | 10 of 10 | 2 | 3 / 0 / 0 / 0 / 0 / 10 / 10 | 13510 / 30248 | throttle | 0 |
+| clock_jump | moderate | 8 of 10 | 8 | 7 / 8 / 8 / 8 / 9 / 6 / 8 | 100 / 779 | throttle | 0 |
+| clock_jump | obvious | 5 of 10 | 5 | 6 / 6 / 6 / 5 / 5 / 4 / 5 | 27 / 2302 | throttle | 0 |
+| clock_jump | subtle | 8 of 10 | 8 | 9 / 10 / 7 / 8 / 8 / 8 / 9 | 16 / 325 | disconnect | 1 |
+| flood | moderate | 10 of 10 | 10 | 10 / 10 / 10 / 10 / 10 / 10 / 10 | 300 / 316 | throttle | 0 |
+| flood | obvious | 10 of 10 | 10 | 10 / 10 / 10 / 10 / 10 / 10 / 10 | 182 / 204 | disconnect | 10 |
+| flood | subtle | 10 of 10 | 10 | 10 / 10 / 10 / 10 / 10 / 10 / 10 | 1036 / 1131 | throttle | 0 |
+| out_of_bounds | moderate | 10 of 10 | 10 | 10 / 10 / 10 / 10 / 10 / 10 / 10 | 88 / 116 | throttle | 0 |
+| out_of_bounds | obvious | 10 of 10 | 10 | 10 / 10 / 10 / 10 / 10 / 10 / 10 | 98 / 112 | throttle | 0 |
+| out_of_bounds | subtle | 10 of 10 | 10 | 10 / 10 / 10 / 10 / 10 / 10 / 10 | 86 / 113 | throttle | 0 |
+| replay | moderate | 10 of 10 | 10 | 10 / 10 / 10 / 10 / 10 / 10 / 10 | 404 / 414 | throttle | 0 |
+| replay | obvious | 10 of 10 | 10 | 10 / 10 / 10 / 10 / 10 / 10 / 10 | 151 / 168 | throttle | 0 |
+| replay | subtle | 10 of 10 | 10 | 10 / 10 / 10 / 10 / 10 / 10 / 10 | 1078 / 1089 | review | 0 |
+| speed | moderate | 10 of 10 | 10 | 10 / 10 / 10 / 10 / 10 / 10 / 10 | 348 / 376 | disconnect | 7 |
+| speed | obvious | 10 of 10 | 10 | 10 / 10 / 10 / 10 / 10 / 10 / 10 | 193 / 212 | disconnect | 8 |
+| speed | subtle | 10 of 10 | 10 | 10 / 10 / 10 / 10 / 10 / 10 / 10 | 721 / 776 | disconnect | 8 |
+| teleport | moderate | 10 of 10 | 10 | 3 / 4 / 10 / 10 / 10 / 10 / 10 | 1330 / 2622 | throttle | 0 |
+| teleport | obvious | 10 of 10 | 10 | 10 / 6 / 10 / 10 / 10 / 10 / 10 | 89 / 706 | disconnect | 2 |
+| teleport | subtle | 8 of 10 | 8 | 4 / 0 / 7 / 6 / 6 / 7 / 10 | 1717 / 3150 | throttle | 0 |
+| triggerbot | moderate | 6 of 10 | 0 | 8 / 0 / 0 / 0 / 0 / 0 / 6 | 52736 / 57238 | review | 0 |
+| triggerbot | obvious | 9 of 10 | 0 | 3 / 0 / 0 / 0 / 0 / 0 / 4 | 51436 / 55947 | throttle | 0 |
+| triggerbot | subtle | 3 of 10 | 0 | 2 / 0 / 0 / 0 / 0 / 0 / 2 | 24542 / 49764 | review | 0 |
 
 `out_of_bounds` was recorded as `wall_clip` before run 5. The arena has no
 internal walls, so the cheat claims positions outside the world bounds.
@@ -174,19 +206,21 @@ plus two of another. The reconnect aim bug had been adding aim snap
 observations to every cheater that got disconnected, which supplied that
 second rule.
 
-Missed in run 6 (T3): every triggerbot run, subtle and moderate aim snap in
-every run, subtle teleport in 3 of 10, obvious clock jump in 6 of 10, moderate
-clock jump in 4 of 10 and subtle clock jump in 2 of 10. Aimbots were detected
-in every run but never within 5 s.
+Missed in run 8 (T3): subtle and moderate aim snap in every run, triggerbot in
+7 of 10 subtle, 4 of 10 moderate and 1 of 10 obvious runs, subtle teleport in 2
+of 10, obvious clock jump in 5 of 10 and moderate and subtle clock jump in 2 of
+10 each. Aimbots and triggerbots were never detected within 5 s.
 
 ## Legitimate runs
 
 208 bots ran in 13 servers of 16 for 10 seconds each. Latency was drawn from
 0 to 150 ms, jitter from 0 to 50 ms and loss from 0 to 2 percent per run.
-In run 6 none raised any detection. The ordinary bots paired with cheaters
-are not counted in T2. None of those 270 were flagged either.
+In run 8 none reached throttle. 27 reached review and 56 observe, all through
+`movement_intent_queue_full`, `movement_rate_exceeded` or one `speed_exceeded`,
+on the degraded host described above. Of the 270 ordinary bots paired with
+cheaters, which T2 does not count, 6 reached review and 1 throttle.
 
-Evidence completeness: the 9479 `rule_detection` lines in run 6 matched 9479
+Evidence completeness: the 9976 `rule_detection` lines in run 8 matched 9976
 evidence log records.
 
 ## Scale
@@ -195,14 +229,14 @@ Each cohort ran 16, 32 or 64 ordinary bots for 20 seconds. Tick work is
 measured from timer wake to snapshot publication in 50 microsecond buckets
 and read from `/metrics`.
 
-| Clients | Run 6 p50 (ms) | p95 (ms) | p99 (ms) | Overruns | Ticks | Runs 1 / 2 / 3 / 4 / 5 p99 (ms) |
+| Clients | Run 8 p50 (ms) | p95 (ms) | p99 (ms) | Overruns | Ticks | Runs 5 / 6 / 7 p99 (ms) |
 |---:|---:|---:|---:|---:|---:|---|
-| 16 | 0.15 | 1.40 | 1.50 | 0 | 1227 | 3.75 / 1.55 / 1.80 / 3.95 / 2.10 |
-| 32 | 0.25 | 2.35 | 2.60 | 0 | 1223 | 9.10 / 2.60 / 2.95 / 9.60 / 5.10 |
-| 64 | 0.35 | 4.00 | 4.60 | 0 | 1210 | 33.45 / 4.40 / 5.10 / 16.70 / 8.40 |
+| 16 | 0.25 | 3.60 | 5.00 | 0 | 1222 | 2.10 / 1.50 / 3.25 |
+| 32 | 0.45 | 8.20 | 11.70 | 0 | 1214 | 5.10 / 2.60 / 5.95 |
+| 64 | 0.75 | 18.30 | 22.55 | 93 | 1205 | 8.40 / 4.60 / 11.65 |
 
-Run 6 held 60 Hz at 64 clients with no overruns and 1210 ticks in the
-window. Run 4 completed 893 ticks with 9 overruns at 64 clients. The Python
+Run 6 held 60 Hz at 64 clients with no overruns. Run 8 on battery overran 93
+of 1205 ticks at 64 clients. The Python
 clients run on the same machine, which inflates every number here.
 
 ## Client
@@ -215,7 +249,7 @@ snapshots and the median correction was 0.0. The largest corrections occur at
 the first snapshots after the client starts predicting.
 
 T6 ran the client in `--match` mode with three hunting bots on a deathmatch
-server. In run 6 the round ended after 65.2 seconds and the client matched
+server. In run 8 the round ended after 66.5 seconds and the client matched
 the server's ROUND_END ranking for all four players. Before the harness
 started the client ahead of the bots, 20 of 25 repeated matches passed. Two
 failures were score mismatches. The logged one came from a kill before the
