@@ -32,10 +32,17 @@ printf '\n' >> "$fixture/aegisguard-linux-x86_64.tar.gz"
 (cd "$fixture" && sha256sum --strict --check SHA256SUMS)
 ~~~
 
-Verified with a local checksum fixture. The original archive returned
-exit 0 and the modified archive returned exit 1. The keyless signing and
-signature check remain Planned until the release workflow runs for an
-owner-pushed tag.
+Verified on the v0.2.0-rc1 release assets. The bundle verified against
+the release workflow identity for that tag and both assets matched their
+hashes. A modified manifest, a different tag identity and a modified
+archive each returned exit 1.
+
+On Windows, where the cosign binary can stall before it prints anything,
+sigstore-python performs the same check:
+
+~~~bash
+python -m sigstore verify identity --bundle SHA256SUMS.sigstore.json   --cert-identity "$identity"   --cert-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+~~~
 
 Godot and client isolation checks run when the client test entry point
 lands. The Godot runner uses the 4.7.2 image digest declared in the

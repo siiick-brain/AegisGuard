@@ -16,7 +16,7 @@ Run `./scripts/verify-skills.ps1 -Strict` to check every row.
 | 8 | Evidence log tamper, reorder and truncation tests | Verified | tests/game/evidence_test.cpp |
 | 9 | TLS 1.3 only, TLS 1.2 rejected, mutual TLS valid and invalid | Verified | tests/python/test_server_smoke.py |
 | 10 | Key provisioning and rotation | Verified | tests/python/test_key_rotation.py |
-| 11 | Signed build verifies and a tampered build fails | Not verified | The v0.2.0-rc1 release workflow passed and published SHA256SUMS with a Sigstore bundle. Local cosign verification has not run because cosign is not installed |
+| 11 | Signed build verifies and a tampered build fails | Verified | artifacts/logs/release-signature.log |
 | 12 | Rate limits per connection, player and IP including reconnect | Verified | tests/net/player_rate_limiter_test.cpp |
 | 13 | Replay and sequence protection | Verified | tests/python/test_snapshots.py |
 | 14 | JSON logs parse with no secrets | Verified | tests/unit/json_log_probe.cpp |
