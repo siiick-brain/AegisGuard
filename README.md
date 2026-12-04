@@ -145,14 +145,14 @@ accuracy. Details, method and every miss are in
 | Threshold | Result |
 |---|---|
 | T1 obvious speed, teleport, aim snap and flood flagged within 5 s | Met, 10 of 10 each |
-| T2 legitimate runs restricted or kicked | Met, 0 of 208. On battery after a standby 27 reached review. The first run restricted 13 |
-| T3 subtle cheats | Every aimbot run detected. Triggerbot detected in 9, 6 and 3 of 10 obvious, moderate and subtle runs. Subtle aim snap missed in every run |
+| T2 legitimate runs restricted or kicked | Met, 0 of 208. On mains power none raised any detection. The first run restricted 13 |
+| T3 subtle cheats | Every aimbot run detected. Triggerbot detected in 8, 6 and 4 of 10 obvious, moderate and subtle runs. Subtle aim snap missed in every run |
 | T4 single weak signal reaching disconnect | Met, 0 runs |
-| T5 tick p99 | Met, 5.00 ms at 16 clients on battery. 1.50 ms on mains power in the previous run |
-| T6 headless round with three bots | Met, 66.5 s with matching scores. 10 of 10 repeats passed with the host awake |
-| T7 correction p95 at 100 ms each way | Met, 0.083 units at 0 percent and 0.167 at 2 percent loss |
+| T5 tick p99 | Met, 3.65 ms at 16 clients against a 16.6 ms tick |
+| T6 headless round with three bots | Met with matching scores. 3 of 4 attempts passed in run 9. The failed one left no log |
+| T7 correction p95 at 100 ms each way | Met, 0.167 units at 0 and at 2 percent loss |
 
-Eight evaluation runs are recorded. Fixes between them were found on
+Nine evaluation runs are recorded. Fixes between them were found on
 calibration seeds or in a controlled load replay. No detector threshold was
 changed to match a result. The replay showed that host load had been slowing
 the server's tick clock, not delivery or detection.

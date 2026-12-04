@@ -19,9 +19,9 @@ not promise a release date.
 ## Planned
 
 - Detect subtle triggerbots faster. Each reaction sample needs a new target
-  alignment, so detection takes 15 to 59 s and caught 3 of 10 subtle runs.
-- Re-run the evaluation on mains power with sleep disabled. Run 8 overlapped
-  Modern Standby and ran on battery.
+  alignment, so detection takes 15 to 59 s and caught 4 of 10 subtle runs.
+- Keep the T6 client log when the round fails. Run 9 lost the log of its one
+  failed attempt.
 - Check the aim precision threshold against real human aim, not only the
   simulated honest bot.
 - Integrate with a specific game's player lifecycle and production network.

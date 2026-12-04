@@ -25,7 +25,7 @@ follow T1: speed factor 2.0, a jump of 0.83 world units (ten times the 5/60
 unit one-tick displacement), a 120 degree snap and five times the 60 per
 second movement rate.
 
-## Eight runs
+## Nine runs
 
 Every fix below was found and checked on the calibration seeds or in a
 controlled replay. Each evaluation run then measured the evaluation seeds
@@ -40,7 +40,8 @@ once. No detector threshold was changed to match a result.
 | 5 | The tick loop catches up missed ticks | T1 and T2 met. No legitimate run raised any detection |
 | 6 | Aim judged at the reported tick, a count-based precision rule and realistic aim cheats | T1 and T2 met. Every aimbot run detected |
 | 7 | Trigger timing judged at the reported tick with a count rule, weighted statistical signals, human reaction for honest bots and 60 s aim runs | Triggerbot first detected. The host entered standby during the run, so treat it as superseded |
-| 8 | Same code as run 7 | T1 to T7 met. This is the current result. See host conditions below |
+| 8 | Same code as run 7 | T1 to T7 met on a degraded host. See host conditions below |
+| 9 | Same code as run 7, on mains power | T1 to T7 met. This is the current result. See run 9 below |
 
 The run 1 false positives had two causes. The desync check compared claims
 sent before a respawn with the new spawn point. The simulator also replayed
@@ -55,9 +56,9 @@ each player's aim on disconnect and judged the next first input against 0
 radians. Run 5 followed the load experiment below. Runs 6 to 8 followed the aim
 investigation below.
 
-Run outputs: `artifacts/eval-run1/` through `artifacts/eval-run8/`, with the
-current copy in `artifacts/eval/` and its log in
-`artifacts/logs/evaluation-run.log`.
+Run outputs: `artifacts/eval-run1/` through `artifacts/eval-run9/`. Run 9 cheat
+results are in `artifacts/eval-run9-cheats/` with the log
+`artifacts/logs/evaluation-run9-cheats.log`.
 
 ## Host conditions
 
@@ -71,6 +72,39 @@ legitimate cohort started after the standby and still reached review in 27
 runs through `movement_intent_queue_full`, against 0 in runs 5 and 6 on mains
 power. The 64 client scale cohort overran 93 ticks against 0 before. Read the
 run 8 legitimate and scale numbers as results on a degraded host.
+
+## Run 9
+
+Run 9 repeated run 8 on mains power. Standby interrupted it once more: the lid
+was closed at 21:27 and the laptop slept until 23:51. The Windows System log
+gives both times. Every cohort that ran after 23:51 is clean. That covers the
+208 legitimate runs, the scale cohorts, triggerbots, clock jump and replay.
+Moderate and obvious aimbots overlapped the gap, so the whole cheat cohort ran
+again from 00:15 to 00:37 with no power event in the log. The cheat numbers
+below come from that rerun.
+
+| Measure | Run 9 | Run 8 |
+|---|---|---|
+| Legitimate runs with any detection | 0 of 208 | 83 of 208, none above review |
+| Ordinary bots paired with cheaters at restrict or above | 0 of 270 | 1 of 270 |
+| T1 obvious speed, teleport, aim snap and flood within 5 s | 10 of 10 each | 10 of 10 each |
+| Aimbot detected, subtle / moderate / obvious | 10 / 10 / 10 | 10 / 10 / 10 |
+| Triggerbot detected, subtle / moderate / obvious | 4 / 6 / 8 | 3 / 6 / 9 |
+| Subtle teleport detected | 9 of 10 | 8 of 10 |
+| Clock jump detected, subtle / moderate / obvious | 7 / 10 / 3 | 8 / 8 / 5 |
+| Single signal kicks (T4) | 0 | 0 |
+| Tick p99 at 16 / 32 / 64 clients (ms) | 3.65 / 8.55 / 13.85 | 5.00 / 11.70 / 22.55 |
+| Tick overruns at 16 / 32 / 64 clients | 0 / 3 / 2 | 0 / 0 / 93 |
+| T7 correction p95 at 0 / 2 percent loss | 0.167 / 0.167 | 0.083 / 0.167 |
+| T6 headless round | 3 of 4 passed | passed |
+
+Subtle and moderate aim snap were again missed in every run. The first T6
+attempt exited with code 1 and wrote no round rows. The harness deletes its
+temporary directory, so that client log was lost. Three repeats with the log
+copied out all passed with matching scores in 66 to 67 s. Evidence
+completeness held: 9608 `rule_detection` lines in the cheat rerun matched 9608
+evidence records. In the main run 10076 matched 10076. The tables
+below still show run 8.
 
 ## Load sensitivity
 
