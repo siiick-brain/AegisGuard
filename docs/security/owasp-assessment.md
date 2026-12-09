@@ -22,7 +22,7 @@ web tests do not apply to it.
 
 The current worktree registers 125 CTest cases. The latest complete Debug and
 Release CTest runs passed 125/125. Standalone Python unittest discovery passed
-14/14, and the CTest pytest suite passed 28 tests and two subtests. Trusted and
+14/14. The CTest pytest suite passed 28 tests and two subtests. Trusted and
 untrusted client certificates were both checked by the server smoke test. The
 earlier MinGW Asio
 thread-backend mismatch and its repeated Debug/Release test evidence are

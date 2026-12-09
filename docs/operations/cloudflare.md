@@ -27,7 +27,7 @@ explicitly connected to the HTTPS listener without publishing it publicly.
 Origin certificate verification must remain enabled. Do not assume edge
 client-certificate validation is equivalent to the server's mTLS check:
 `/status` and `/metrics` must continue to receive a trusted client certificate
-at the application, or remain unavailable through the Tunnel until that
+at the application or remain unavailable through the Tunnel until that
 behavior is verified.
 
 ## Domain-agnostic local configuration
@@ -71,7 +71,7 @@ Cloudflare API tokens in the repository, command output or logs.
 
 ## Inputs needed before deployment
 
-1. The domain must be registered and active in Cloudflare, and the desired
+1. The domain must be registered and active in Cloudflare. The desired
    status hostname must be identified.
 2. The Cloudflare account and active zone must be accessible to the operator.
 3. The origin/Tunnel location and DNS ownership must be confirmed.
