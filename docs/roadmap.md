@@ -15,6 +15,8 @@ not promise a release date.
 - Opt-in deathmatch rounds and a Godot 4.7.2 client with prediction.
 - A live simulator and evaluator with results in `docs/evaluation.md`.
 - Bounded in-memory replay and offline movement analysis on synthetic traces.
+- Telemetry retention and deletion rules in `docs/operations/data-retention.md`.
+- Credential issuance and rotation rules in `docs/operations/credentials.md`.
 
 ## Planned
 
@@ -23,6 +25,6 @@ not promise a release date.
 - Check the aim precision threshold against real human aim, not only the
   simulated honest bot.
 - Integrate with a specific game's player lifecycle and production network.
-- Define production credential issuance plus certificate provisioning and rotation.
+- Add a session issuance call for an external login service. See
+  `docs/operations/credentials.md`.
 - Evaluate thresholds on representative, consented gameplay data.
-- Define telemetry retention and deletion before collecting persistent player data.
