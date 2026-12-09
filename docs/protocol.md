@@ -133,7 +133,7 @@ reading variable-length fields.
    value arrives. A full queue rejects the frame and closes the connection.
    Disconnecting removes that player's queue.
 
-A local demo can provision 1 to 16 players beginning at `demo_player_id`.
+A local demo can provision 1 to 64 players beginning at `demo_player_id`.
 The first credential uses `token_file` and additional credentials use
 `token_file.<id>`. Multiplayer token files must be outside the repository.
 The server creates them exclusively and removes this invocation's files if
