@@ -150,7 +150,7 @@ accuracy. Details, method and every miss are in
 | T4 single weak signal reaching disconnect | Met, 0 runs |
 | T5 tick p99 | Met, 2.85 ms at 16 clients against a 16.6 ms tick |
 | T6 headless round with three bots | Met with matching scores. 8 of 8 passed after a server timeout fix |
-| T7 correction p95 at 100 ms each way | Met, 0.083 units at 0 and 0.166 at 2 percent loss. 1 of 8 attempts at 0 percent failed after the fix |
+| T7 correction p95 at 100 ms each way | Met, 0.083 units at 0 and 0.166 at 2 percent loss. 24 of 24 passed after the speed rule fix |
 
 Ten evaluation runs are recorded. Fixes between them were found on
 calibration seeds or in a controlled load replay. No detector threshold was

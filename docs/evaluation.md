@@ -149,8 +149,25 @@ snapshot was at 24.4 s and the server closed the session at 25.4 s. The timeout
 now ignores a deadline that was replaced. The server also logs why it closed each
 connection. After the fix 8 repeats passed T6 8 of 8 and T7 15 of 16. The
 failed case was again 0 percent loss: the server logged a frame timeout, so the
-client or the delay proxy sent nothing for 1 s. That cause is still open. The
-harness keeps the client and server logs of any failed Godot run in
+client or the delay proxy sent nothing for 1 s.
+
+Timing logs in the client and the proxy then found two more causes in 20 T7
+runs:
+
+- The host froze. The client main loop stopped for 7.6 to 17.5 s while Windows
+  logged 15 graphics driver resets. These failures are not in the server.
+- The speed rule flagged the honest client. The client claims the last position
+  the server sent. When loss delays snapshots, that claim holds still, then
+  catches up in one frame. The rule measured the catch-up against one frame
+  interval. It now measures it against the time since the claim last changed.
+  A claim must still lie on the server's recent track, so a cheat that idles
+  and then jumps is still a desync.
+
+After this fix T7 passed 24 of 24 cases in 12 repeats. A cheat suite rerun
+matched run 10 for speed, flood, bounds and replay cheats. Moderate teleport
+detection was 9 of 10. The miss fired no rule at all. The speed rule was
+not the rule that caught moderate teleports in either run. The harness keeps
+the client and server logs of any failed Godot run in
 `artifacts/logs/client-failed/`.
 Subtle teleport and clock jump moved within the spread seen across runs 1 to 9.
 Evidence completeness held: 9802 `rule_detection` lines matched 9802 records.
