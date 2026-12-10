@@ -20,8 +20,11 @@ not promise a release date.
 
 ## Planned
 
-- Detect subtle triggerbots faster. Each reaction sample needs a new target
-  alignment, so detection takes 15 to 59 s and caught 4 of 10 subtle runs.
+- Detect triggerbots in fewer kills. Each reaction sample needs a new target
+  alignment, so detection takes 24 to 56 s on calibration seeds. A spread
+  measure could help, because a triggerbot reacts with a fixed delay. Setting
+  it needs real human reaction data.
+- Run evaluation run 10 to measure the trigger changes on the evaluation seeds.
 - Check the aim precision threshold against real human aim, not only the
   simulated honest bot.
 - Integrate with a specific game's player lifecycle and production network.

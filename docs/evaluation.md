@@ -185,6 +185,33 @@ and 3 of 10 subtle triggerbot runs, after 15 to 59 s. Each detection needs about
 The few aimbot and triggerbot detections in run 1 came from the input bursts
 that run 2 removed.
 
+After run 9 two more changes were found on calibration seeds. Neither is in
+runs 1 to 9.
+
+- A target that stopped walking reset the alignment clock. When it moved
+  again, a shot aimed 300 ms earlier counted as a 30 ms reaction. That can
+  flag an honest player. A pause now keeps the alignment. A shot at a still
+  target uses up that alignment without being judged.
+- Reactions were judged in fixed batches of 8. A batch with 6 fast
+  reactions was thrown away. The latest 8 are now judged after every reaction
+  against the same 7 of 8 at 100 ms. A flag clears the history.
+
+Both versions ran back to back on the calibration seeds under a wake lock,
+with no power event in the System log. Each run had 5 runs per triggerbot
+preset, 128 legitimate bots, 40 paired targets and 10 honest bots hunting for
+60 s.
+
+| Calibration | Before | After |
+|---|---|---|
+| Subtle triggerbot | 2 of 5 | 4 of 5 |
+| Moderate triggerbot | 4 of 5 | 5 of 5 |
+| Obvious triggerbot | 4 of 5 | 5 of 5 |
+| Honest bots with any detection | 0 of 178 | 0 of 178 |
+
+Detection still takes 24 to 56 s, because each sample needs a new alignment.
+An earlier calibration attempt that overlapped standby showed 1 of 5 subtle
+and three honest bots with trigger signals. It is not counted.
+
 ## Results by threshold
 
 | Threshold | Run 8 | Runs 1 / 2 / 3 / 4 / 5 / 6 |
