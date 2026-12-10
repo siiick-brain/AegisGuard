@@ -149,8 +149,8 @@ accuracy. Details, method and every miss are in
 | T3 subtle cheats | Every aimbot run detected. Triggerbot detected in 9, 10 and 8 of 10 obvious, moderate and subtle runs. Subtle aim snap missed in every run |
 | T4 single weak signal reaching disconnect | Met, 0 runs |
 | T5 tick p99 | Met, 2.85 ms at 16 clients against a 16.6 ms tick |
-| T6 headless round with three bots | Met with matching scores. 2 of 3 attempts passed in run 10. The failure is not explained |
-| T7 correction p95 at 100 ms each way | Met, 0.083 units at 0 and 0.166 at 2 percent loss. 2 of 7 attempts at 0 percent failed |
+| T6 headless round with three bots | Met with matching scores. 8 of 8 passed after a server timeout fix |
+| T7 correction p95 at 100 ms each way | Met, 0.083 units at 0 and 0.166 at 2 percent loss. 1 of 8 attempts at 0 percent failed after the fix |
 
 Ten evaluation runs are recorded. Fixes between them were found on
 calibration seeds or in a controlled load replay. No detector threshold was

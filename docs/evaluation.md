@@ -142,8 +142,16 @@ from 14:26 with no power event and no driver timeout:
 - The 64 client cohort measured a p99 of 16.8 ms with 14 overruns. 16 clients
   measured 2.65 ms.
 
-The client failures are not explained. The harness now keeps the client and
-server logs of any failed Godot run in `artifacts/logs/client-failed/`.
+The failed T6 round was a server bug. The server closes a connection after 1 s
+without a frame. When the host stalled, an expired timeout could still run after
+fresh client data had re-armed it. That closed a live connection. The last
+snapshot was at 24.4 s and the server closed the session at 25.4 s. The timeout
+now ignores a deadline that was replaced. The server also logs why it closed each
+connection. After the fix 8 repeats passed T6 8 of 8 and T7 15 of 16. The
+failed case was again 0 percent loss: the server logged a frame timeout, so the
+client or the delay proxy sent nothing for 1 s. That cause is still open. The
+harness keeps the client and server logs of any failed Godot run in
+`artifacts/logs/client-failed/`.
 Subtle teleport and clock jump moved within the spread seen across runs 1 to 9.
 Evidence completeness held: 9802 `rule_detection` lines matched 9802 records.
 Outputs: `artifacts/eval-run10/` and the repeats in `artifacts/eval-run10-*`.
