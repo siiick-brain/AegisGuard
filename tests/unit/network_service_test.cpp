@@ -396,6 +396,21 @@ protected:
     }
 };
 
+class NetworkServiceStallTest : public NetworkServiceTest {
+protected:
+    void customize_network_config(NetworkServiceConfig& config) override {
+        config.frame_timeout = 300ms;
+        config.movement_rate_capacity = 100.0;
+        config.movement_rate_per_second = 100.0;
+    }
+
+    bool lifecycle_event_seen(std::string_view expected) {
+        std::lock_guard lock(lifecycle_mutex_);
+        return std::find(lifecycle_events_.begin(), lifecycle_events_.end(), expected) !=
+               lifecycle_events_.end();
+    }
+};
+
 class NetworkServicePlayerRateTest : public NetworkServiceTest {
 protected:
     void customize_network_config(NetworkServiceConfig& config) override {
@@ -1047,6 +1062,18 @@ TEST_F(NetworkServiceTest, StopsMovementWhenAnIdleSessionExpires) {
     EXPECT_DOUBLE_EQ(state->velocity.x, 0.0);
 }
 
+TEST_F(NetworkServiceTest, LogsWhyASilentClientWasClosed) {
+    asio::io_context client_io;
+    asio::ssl::context client_tls(asio::ssl::context::tls_client);
+    client_tls.set_verify_mode(asio::ssl::verify_none);
+    auto client = connect_client(client_io, client_tls);
+    authenticate(client, credential_);
+
+    // The client sends nothing after HELLO, so the 150 ms frame timeout closes it.
+    EXPECT_TRUE(wait_for_lifecycle_event("connection closed: frame timeout"));
+    EXPECT_TRUE(wait_for_lifecycle_event("session destroyed"));
+}
+
 TEST_F(NetworkServiceTest, RejectsTlsTwelveClients) {
     asio::io_context client_io;
     asio::ssl::context client_tls(asio::ssl::context::tls_client);
@@ -1100,6 +1127,27 @@ TEST_F(NetworkServiceTest, FloodRateLimitRejected) {
     const auto findings = detection_findings();
     ASSERT_EQ(findings.size(), 1U);
     EXPECT_EQ(findings[0].signal, RuleSignal::movement_rate_exceeded);
+}
+
+TEST_F(NetworkServiceStallTest, AServerStallDoesNotTimeOutAClientThatKeptSending) {
+    asio::io_context client_io;
+    asio::ssl::context client_tls(asio::ssl::context::tls_client);
+    client_tls.set_verify_mode(asio::ssl::verify_none);
+    auto client = connect_client(client_io, client_tls);
+    authenticate(client, credential_);
+    std::uint64_t sequence = 1;
+    asio::write(client, asio::buffer(make_frame(sequence++, 0, 0)));
+
+    // Freeze the server's only network thread, as a host-wide stall would. The
+    // client keeps sending every 50 ms, so its frames wait in the socket.
+    asio::post(*server_io_, [] { std::this_thread::sleep_for(900ms); });
+    for (int index = 0; index < 26; ++index) {
+        std::this_thread::sleep_for(50ms);
+        asio::error_code error;
+        asio::write(client, asio::buffer(make_frame(sequence++, 0, 0)), error);
+        ASSERT_FALSE(error) << "frame " << index;
+    }
+    EXPECT_FALSE(lifecycle_event_seen("connection closed: frame timeout"));
 }
 
 TEST_F(NetworkServiceIpRateTest, PerIpRateLimitSurvivesReconnect) {

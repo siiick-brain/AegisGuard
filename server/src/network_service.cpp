@@ -177,6 +177,8 @@ public:
         void start();
         void shutdown();
         void close();
+        // Logs why the connection ended, then closes it.
+        void close(std::string_view reason);
         [[nodiscard]] bool ready_for_snapshot() const noexcept;
         void send_snapshot(WorldSnapshot snapshot, std::uint64_t ack_sequence);
         void send_hit(std::uint64_t attacker, std::uint64_t victim,
@@ -206,6 +208,7 @@ public:
         asio::ssl::stream<Tcp::socket> stream_;
         std::string remote_ip_;
         asio::steady_timer timer_;
+        SteadyClock::time_point timeout_expiry_{};
         std::array<std::uint8_t, kCredentialSize> credential_{};
         std::array<std::uint8_t, kMaximumInputFrameSize> frame_{};
         ProtocolHeader current_header_{};
@@ -797,6 +800,13 @@ void NetworkService::Impl::Connection::close() {
     owner_->remove_connection(shared_from_this());
 }
 
+void NetworkService::Impl::Connection::close(std::string_view reason) {
+    if (!closed_) {
+        owner_->emit_lifecycle(reason, this);
+    }
+    close();
+}
+
 void NetworkService::Impl::Connection::begin_tls_shutdown() {
     if (reading_ || writing_) {
         return;
@@ -924,7 +934,7 @@ void NetworkService::Impl::Connection::enqueue_outbound(net::Frame frame) {
     const auto result = outbound_.push(std::move(frame));
     if (result == net::EnqueueResult::drop_slow_client) {
         owner_->slow_client_drops_.fetch_add(1, std::memory_order_relaxed);
-        close();
+        close("connection closed: outbound queue full");
     } else if (result == net::EnqueueResult::accepted && !writing_) {
         write_next();
     }
@@ -952,7 +962,7 @@ void NetworkService::Impl::Connection::write_next() {
             if (self->shutdown_requested_) {
                 self->begin_tls_shutdown();
             } else if (error) {
-                self->close();
+                self->close("connection closed: write failed");
             } else {
                 self->outbound_.complete_write();
                 self->write_next();
@@ -982,15 +992,18 @@ SessionError NetworkService::Impl::Connection::session_status(
 void NetworkService::Impl::Connection::arm_timeout(
     std::chrono::milliseconds timeout) {
     timer_.expires_after(timeout);
+    timeout_expiry_ = SteadyClock::now() + timeout;
     const auto self = shared_from_this();
     timer_.async_wait(asio::bind_executor(
-        owner_->strand_, [self](const asio::error_code& error) {
-            if (!error) {
+        owner_->strand_, [self, expiry = timeout_expiry_](const asio::error_code& error) {
+            // An expired wait is already queued and cannot be cancelled, so a later
+            // arm_timeout leaves it behind: ignore it rather than close a live peer.
+            if (!error && expiry == self->timeout_expiry_) {
                 if (self->shutdown_started_) {
                     asio::error_code ignored;
                     self->stream_.lowest_layer().cancel(ignored);
                 } else {
-                    self->close();
+                    self->close("connection closed: frame timeout");
                 }
             }
         }));
@@ -998,6 +1011,7 @@ void NetworkService::Impl::Connection::arm_timeout(
 
 void NetworkService::Impl::Connection::cancel_timeout() {
     timer_.cancel();
+    timeout_expiry_ = {};
 }
 
 void NetworkService::Impl::Connection::read_credential() {
@@ -1074,7 +1088,7 @@ void NetworkService::Impl::Connection::read_header() {
                     if (self->shutdown_requested_ && self->authenticated_) {
                         self->begin_tls_shutdown();
                     } else {
-                        self->close();
+                        self->close("connection closed: read failed");
                     }
                     return;
                 }
@@ -1117,7 +1131,7 @@ void NetworkService::Impl::Connection::read_payload() {
                         self->authenticated_) {
                         self->begin_tls_shutdown();
                     } else {
-                        self->close();
+                        self->close("connection closed: read failed");
                     }
                     return;
                 }
