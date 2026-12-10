@@ -31,6 +31,22 @@ TEST(MovementAnomalyTest, SpeedCheatRejected) {
               MovementAnomaly::speed);
 }
 
+TEST(MovementAnomalyTest, AClaimThatCatchesUpAfterASnapshotStallIsNotASpeedCheat) {
+    // The client claims the last position the server sent it. When snapshots stall
+    // for 0.5 s the claim holds still, then catches up at full speed in one frame.
+    const auto start = Clock::time_point{};
+    MovementAnomalyDetector detector({}, Vec2{0.0, 0.0}, start);
+    for (int ms = 20; ms <= 500; ms += 20) {
+        ASSERT_EQ(detector.observe(sample(0.0, 0.0), start + std::chrono::milliseconds(ms)),
+                  MovementAnomaly::none);
+    }
+    EXPECT_EQ(detector.observe(sample(2.6, 0.0), start + std::chrono::milliseconds(520)),
+              MovementAnomaly::none);
+    // Faster than the maximum speed over the whole stall is still a cheat.
+    EXPECT_EQ(detector.observe(sample(7.0, 0.0), start + std::chrono::milliseconds(540)),
+              MovementAnomaly::speed);
+}
+
 TEST(MovementAnomalyTest, TeleportCheatRejected) {
     const auto start = Clock::time_point{};
     MovementAnomalyDetector detector({}, Vec2{0.0, 0.0}, start);

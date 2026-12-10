@@ -34,7 +34,8 @@ MovementAnomalyDetector::MovementAnomalyDetector(
     : config_(config),
       previous_position_(initial_position),
       previous_aim_angle_(initial_aim_radians),
-      previous_time_(now) {
+      previous_time_(now),
+      position_time_(now) {
     validate_movement_anomaly_config(config_);
     if (!std::isfinite(initial_position.x) ||
         !std::isfinite(initial_position.y) || !std::isfinite(initial_aim_radians)) {
@@ -78,8 +79,11 @@ MovementAnomaly MovementAnomalyDetector::observe(
     if (distance > config_.teleport_distance_threshold) {
         return MovementAnomaly::teleport;
     }
+    // Clients claim the last position the server sent, so a claim held still by a
+    // snapshot stall may catch up all that movement in one frame.
+    const double moving = std::chrono::duration<double>(now - position_time_).count();
     const double maximum_distance = config_.maximum_speed *
-        (elapsed + config_.position_latency_grace_seconds) +
+        (moving + config_.position_latency_grace_seconds) +
         config_.position_jitter_tolerance;
     if (distance > maximum_distance) {
         return MovementAnomaly::speed;
@@ -99,6 +103,9 @@ MovementAnomaly MovementAnomalyDetector::observe(
         frame.reported_position_x,
         frame.reported_position_y,
     };
+    if (distance > 0.0) {
+        position_time_ = now;
+    }
     previous_aim_angle_ = frame.aim_angle_radians;
     previous_time_ = now;
     return MovementAnomaly::none;

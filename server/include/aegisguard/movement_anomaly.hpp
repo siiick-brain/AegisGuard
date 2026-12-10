@@ -49,6 +49,8 @@ private:
     Vec2 previous_position_;
     double previous_aim_angle_{};
     Clock::time_point previous_time_;
+    // When the claimed position last changed.
+    Clock::time_point position_time_;
     std::optional<Vec2> expected_spawn_;
 };
 
