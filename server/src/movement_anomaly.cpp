@@ -185,9 +185,8 @@ std::optional<RuleSignal> InputTelemetry::observe(
 
 AimObservations InputTelemetry::observe_aim(
     AimGeometry geometry, bool fired, Clock::time_point now) noexcept {
-    if (geometry.target_id == 0 || !geometry.target_moving ||
-        !std::isfinite(geometry.signed_error)) {
-        // A shot with no moving target in reach says nothing about aim. Resetting
+    if (geometry.target_id == 0 || !std::isfinite(geometry.signed_error)) {
+        // A shot with no target in reach says nothing about aim. Resetting
         // here let a cheater erase precision evidence with one blank shot.
         aim_target_ = 0;
         return {};
@@ -196,6 +195,13 @@ AimObservations InputTelemetry::observe_aim(
         aim_target_ = geometry.target_id;
         first_aligned_ = now;
         recorded_reaction_ = false;
+    }
+    if (!geometry.target_moving) {
+        // A target that pauses keeps the same alignment. Restarting the clock here
+        // measured an honest shot just after the target moved off as a fast reaction.
+        // A shot at a still target is not judged, but it uses up this alignment.
+        recorded_reaction_ = recorded_reaction_ || fired;
+        return {};
     }
     if (!fired) {
         return {};
@@ -217,13 +223,19 @@ AimObservations InputTelemetry::observe_aim(
         // Server receipt time from the crosshair reaching the target to the shot. The
         // client cannot fake it. At least 7 of 8 reactions at 100 ms or less is
         // faster than human visual reaction. A count also tolerates network jitter.
-        reaction_seconds_[reaction_count_++] =
+        // The latest 8 are judged after every reaction, so a near miss is not thrown
+        // away. A flag clears the history so one burst cannot flag twice.
+        reaction_seconds_[reaction_next_] =
             std::chrono::duration<double>(now - first_aligned_).count();
+        reaction_next_ = (reaction_next_ + 1) % reaction_seconds_.size();
+        reaction_count_ = std::min(reaction_count_ + 1, reaction_seconds_.size());
         if (reaction_count_ == reaction_seconds_.size()) {
             const auto fast = std::count_if(reaction_seconds_.begin(), reaction_seconds_.end(),
                 [](double seconds) { return seconds <= 0.1; });
             result.trigger_timing = fast >= 7;
-            reaction_count_ = 0;
+            if (result.trigger_timing) {
+                reaction_count_ = 0;
+            }
         }
     }
     return result;

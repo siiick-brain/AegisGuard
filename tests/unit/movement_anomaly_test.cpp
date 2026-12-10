@@ -425,6 +425,57 @@ TEST(InputTelemetryTest, ReportsFastReactionsDespiteJitterAndOneSlowShot) {
     EXPECT_TRUE(reported);
 }
 
+// Reacts to a fresh alignment after the given delay and returns the trigger result.
+bool react(InputTelemetry& telemetry, int sample, int reaction_ms) {
+    const auto aligned = Clock::time_point{} + std::chrono::milliseconds(1000 * sample);
+    EXPECT_FALSE(telemetry.observe_aim({}, false, aligned - std::chrono::milliseconds(20)).trigger_timing);
+    EXPECT_FALSE(telemetry.observe_aim({7, 0.01, true}, false, aligned).trigger_timing);
+    return telemetry.observe_aim({7, 0.01, true}, true,
+        aligned + std::chrono::milliseconds(reaction_ms)).trigger_timing;
+}
+
+TEST(InputTelemetryTest, JudgesTheLatestEightReactionsSoSlowStartsAreNotDiscarded) {
+    InputTelemetry triggerbot({});
+    // Two slow reactions then fast ones. Fixed batches of 8 would see only 6 fast.
+    const std::array<int, 9> reaction_ms{300, 300, 40, 40, 40, 40, 40, 40, 40};
+    for (std::size_t index = 0; index < reaction_ms.size(); ++index) {
+        EXPECT_EQ(react(triggerbot, static_cast<int>(index), reaction_ms[index]), index == 8);
+    }
+}
+
+TEST(InputTelemetryTest, AFlagClearsTheReactionHistory) {
+    InputTelemetry triggerbot({});
+    for (int index = 0; index < 16; ++index) {
+        // Without the reset every later fast reaction would flag again.
+        EXPECT_EQ(react(triggerbot, index, 40), index == 7 || index == 15);
+    }
+}
+
+TEST(InputTelemetryTest, HumanReactionsNeverFlagHoweverLongThePlayerPlays) {
+    InputTelemetry player({});
+    // One lucky fast reaction in every four stays far below 7 of 8.
+    for (int index = 0; index < 64; ++index) {
+        EXPECT_FALSE(react(player, index, index % 4 == 0 ? 90 : 200 + index));
+    }
+}
+
+TEST(InputTelemetryTest, ATargetThatPausesDoesNotRestartTheReactionClock) {
+    InputTelemetry player({});
+    for (int index = 0; index < 16; ++index) {
+        const auto aligned = Clock::time_point{} + std::chrono::milliseconds(1000 * index);
+        // The player is on target 300 ms before firing. The target stands still in between
+        // and moves again just before the shot, which used to measure a 30 ms reaction.
+        EXPECT_FALSE(player.observe_aim({7, 0.01, true}, false, aligned).trigger_timing);
+        EXPECT_FALSE(player.observe_aim({7, 0.01, false}, false,
+                     aligned + std::chrono::milliseconds(150)).trigger_timing);
+        EXPECT_FALSE(player.observe_aim({7, 0.01, true}, false,
+                     aligned + std::chrono::milliseconds(270)).trigger_timing);
+        EXPECT_FALSE(player.observe_aim({7, 0.01, true}, true,
+                     aligned + std::chrono::milliseconds(300)).trigger_timing);
+        EXPECT_FALSE(player.observe_aim({}, false, aligned + std::chrono::milliseconds(500)).trigger_timing);
+    }
+}
+
 TEST(InputTelemetryTest, RepeatedShotsAtAStationaryTargetDoNotRaiseAimSignals) {
     InputTelemetry detector({});
     const auto now = Clock::time_point{};

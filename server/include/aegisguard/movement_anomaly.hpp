@@ -81,6 +81,7 @@ private:
     std::array<double, kAimWindow> reaction_seconds_{};
     std::size_t aim_count_{};
     std::size_t reaction_count_{};
+    std::size_t reaction_next_{};
     std::uint64_t aim_target_{};
     Clock::time_point first_aligned_{};
     bool recorded_reaction_{};
