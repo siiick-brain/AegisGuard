@@ -135,10 +135,10 @@ snapshot. The 64 client cohort lost about 107 ticks. These parts were repeated
 from 14:26 with no power event and no driver timeout:
 
 - T6 passed 2 of 2 with matching scores in 61 and 66 s.
-- T7 at 0 percent loss passed 5 of 6 repeats, with correction p95 of 0.083
-  units. The failed repeat stopped after 111 of 200 snapshots.
+- T7 at 0 percent loss passed 5 of 6 repeats, with correction p95 of 0.083 to
+  0.088 units. The failed repeat stopped after 111 of 200 snapshots.
 - T7 at 2 percent loss passed every attempt, with correction p95 of 0.088 to
-  0.166 units.
+  0.167 units.
 - The 64 client cohort measured a p99 of 16.8 ms with 14 overruns. 16 clients
   measured 2.65 ms.
 
