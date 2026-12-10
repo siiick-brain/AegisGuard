@@ -274,6 +274,13 @@ def run_godot(godot: Path, lab: Lab, port: int, mode: str, timeout: float) -> tu
                 process.kill()
             process.wait(timeout=10)
             code = None
+    if code != 0:
+        # The lab directory is deleted on exit, so keep the client and server output.
+        kept = ROOT / "artifacts/logs/client-failed" / lab.directory.name
+        kept.mkdir(parents=True, exist_ok=True)
+        for source in (log, lab.stderr):
+            if source.exists():
+                (kept / source.name).write_bytes(source.read_bytes())
     return code, log.read_text(encoding="utf-8", errors="replace").splitlines()
 
 
@@ -333,13 +340,6 @@ def deathmatch(binary: Path, godot: Path, seed: int) -> dict[str, Any]:
         elapsed = time.monotonic() - started
         code, lines = outcome.get("result", (None, []))
         bots.join(timeout=130)
-        if code != 0:
-            # The lab directory is deleted on exit, so keep the client and server output.
-            kept = ROOT / "artifacts/logs/t6-failed"
-            kept.mkdir(parents=True, exist_ok=True)
-            for source in (log, lab.stderr):
-                if source.exists():
-                    (kept / source.name).write_bytes(source.read_bytes())
     rounds = [line for line in lines if line.startswith("round_end ")]
     return {"exit_code": code, "seconds": round(elapsed, 1), "round_rows": rounds,
             "result_line": next((line for line in lines if line.startswith("result=")), None),
