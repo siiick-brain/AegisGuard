@@ -25,7 +25,7 @@ follow T1: speed factor 2.0, a jump of 0.83 world units (ten times the 5/60
 unit one-tick displacement), a 120 degree snap and five times the 60 per
 second movement rate.
 
-## Nine runs
+## Ten runs
 
 Every fix below was found and checked on the calibration seeds or in a
 controlled replay. Each evaluation run then measured the evaluation seeds
@@ -41,7 +41,8 @@ once. No detector threshold was changed to match a result.
 | 6 | Aim judged at the reported tick, a count-based precision rule and realistic aim cheats | T1 and T2 met. Every aimbot run detected |
 | 7 | Trigger timing judged at the reported tick with a count rule, weighted statistical signals, human reaction for honest bots and 60 s aim runs | Triggerbot first detected. The host entered standby during the run, so treat it as superseded |
 | 8 | Same code as run 7 | T1 to T7 met on a degraded host. See host conditions below |
-| 9 | Same code as run 7, on mains power | T1 to T7 met. This is the current result. See run 9 below |
+| 9 | Same code as run 7, on mains power | T1 to T7 met. See run 9 below |
+| 10 | Trigger reactions judged per alignment over the latest 8 | T1 to T7 met. This is the current result. See run 10 below |
 
 The run 1 false positives had two causes. The desync check compared claims
 sent before a respawn with the new spawn point. The simulator also replayed
@@ -105,6 +106,47 @@ copied out all passed with matching scores in 66 to 67 s. Evidence
 completeness held: 9608 `rule_detection` lines in the cheat rerun matched 9608
 evidence records. In the main run 10076 matched 10076. The tables
 below still show run 8.
+
+## Run 10
+
+Run 10 measured the trigger timing changes on the evaluation seeds. It ran
+from 13:54 to 14:23 on mains power under a wake lock. The System log shows no
+power event. The Application log shows 60 graphics driver timeouts
+(LiveKernelEvent 141) during the run.
+
+| Measure | Run 10 | Run 9 |
+|---|---|---|
+| Legitimate runs with any detection | 0 of 208 | 0 of 208 |
+| Ordinary bots paired with cheaters at restrict or above | 0 of 270 | 0 of 270 |
+| T1 obvious speed, teleport, aim snap and flood within 5 s | 10 of 10 each | 10 of 10 each |
+| Triggerbot detected, subtle / moderate / obvious | 8 / 10 / 9 | 4 / 6 / 8 |
+| Triggerbot time to detect p50, subtle / moderate / obvious (s) | 28 / 31 / 24 | 39 / 24 / 52 |
+| Aimbot detected, subtle / moderate / obvious | 10 / 10 / 10 | 10 / 10 / 10 |
+| Subtle teleport detected | 7 of 10 | 9 of 10 |
+| Clock jump detected, subtle / moderate / obvious | 10 / 9 / 7 | 7 / 10 / 3 |
+| Single signal kicks (T4) | 0 | 0 |
+| Tick p99 at 16 / 32 / 64 clients (ms) | 2.85 / 7.35 / 29.55 | 3.65 / 8.55 / 13.85 |
+| Tick overruns at 16 / 32 / 64 clients | 0 / 1 / 103 | 0 / 3 / 2 |
+
+The first T6 and T7 attempts failed. In T6 the Godot client stopped after 25 s
+with "Server did not reply in time", which it reports after 6 s without a
+frame. The server log shows no error. The 0 percent loss T7 case received no
+snapshot. The 64 client cohort lost about 107 ticks. These parts were repeated
+from 14:26 with no power event and no driver timeout:
+
+- T6 passed 2 of 2 with matching scores in 61 and 66 s.
+- T7 at 0 percent loss passed 5 of 6 repeats, with correction p95 of 0.083
+  units. The failed repeat stopped after 111 of 200 snapshots.
+- T7 at 2 percent loss passed every attempt, with correction p95 of 0.088 to
+  0.166 units.
+- The 64 client cohort measured a p99 of 16.8 ms with 14 overruns. 16 clients
+  measured 2.65 ms.
+
+The client failures are not explained. The harness now keeps the client and
+server logs of any failed Godot run in `artifacts/logs/client-failed/`.
+Subtle teleport and clock jump moved within the spread seen across runs 1 to 9.
+Evidence completeness held: 9802 `rule_detection` lines matched 9802 records.
+Outputs: `artifacts/eval-run10/` and the repeats in `artifacts/eval-run10-*`.
 
 ## Load sensitivity
 
@@ -185,8 +227,8 @@ and 3 of 10 subtle triggerbot runs, after 15 to 59 s. Each detection needs about
 The few aimbot and triggerbot detections in run 1 came from the input bursts
 that run 2 removed.
 
-After run 9 two more changes were found on calibration seeds. Neither is in
-runs 1 to 9.
+After run 9 two more changes were found on calibration seeds. Run 10 is the
+first evaluation run with them.
 
 - A target that stopped walking reset the alignment clock. When it moved
   again, a shot aimed 300 ms earlier counted as a 30 ms reaction. That can

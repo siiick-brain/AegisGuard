@@ -24,7 +24,8 @@ not promise a release date.
   alignment, so detection takes 24 to 56 s on calibration seeds. A spread
   measure could help, because a triggerbot reacts with a fixed delay. Setting
   it needs real human reaction data.
-- Run evaluation run 10 to measure the trigger changes on the evaluation seeds.
+- Find why the Godot client sometimes hears nothing from the server for 6 s.
+  Two T6 and T7 attempts failed this way in run 10.
 - Check the aim precision threshold against real human aim, not only the
   simulated honest bot.
 - Integrate with a specific game's player lifecycle and production network.
